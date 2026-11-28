@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: evolve
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.4
+      - key: EVOLVE_PASSWORD
+        sync: false   # пароль для входа на сайт (задаёшь сам)
+      - key: HF_TOKEN
+        sync: false   # токен Hugging Face (Write) — для «вечной памяти»
