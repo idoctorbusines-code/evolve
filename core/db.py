@@ -56,6 +56,15 @@ CREATE TABLE IF NOT EXISTS topics (              -- очередь тем на �
     topic      TEXT UNIQUE,
     status     TEXT DEFAULT 'queued',            -- queued / done / failed
     added      INTEGER DEFAULT 0,
+    lang       TEXT DEFAULT 'ru',
+    prio       INTEGER DEFAULT 5,                -- меньше = важнее (учебный план = 0)
+    created_at REAL
+);
+CREATE TABLE IF NOT EXISTS words (               -- очередь слов для словаря (Wiktionary)
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    word       TEXT UNIQUE,
+    lang       TEXT DEFAULT 'ru',
+    status     TEXT DEFAULT 'queued',
     created_at REAL
 );
 CREATE TABLE IF NOT EXISTS learning_log (        -- журнал циклов обучения
@@ -135,8 +144,15 @@ def init_db():
     cols = {r["name"] for r in con.execute("PRAGMA table_info(conversations)")}
     if "chat_id" not in cols:  # миграция старой базы
         con.execute("ALTER TABLE conversations ADD COLUMN chat_id INTEGER")
+    tcols = {r["name"] for r in con.execute("PRAGMA table_info(topics)")}
+    if "lang" not in tcols:
+        con.execute("ALTER TABLE topics ADD COLUMN lang TEXT DEFAULT 'ru'")
+    if "prio" not in tcols:
+        con.execute("ALTER TABLE topics ADD COLUMN prio INTEGER DEFAULT 5")
     for k, v in {**DEFAULT_SETTINGS, **CODE_SETTINGS}.items():
         con.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
+    con.commit()
+    seed_curriculum(con)
     if con.execute("SELECT COUNT(*) FROM qa").fetchone()[0] == 0:
         now = time.time()
         con.executemany(
@@ -145,6 +161,22 @@ def init_db():
         )
     con.commit()
     con.close()
+
+
+def seed_curriculum(con):
+    """Один раз кладёт в очередь важнейшие темы и слова (учебный план)."""
+    if get_setting(con, "curriculum_seeded") == "1":
+        return
+    from . import curriculum
+    now = time.time()
+    con.executemany("INSERT OR IGNORE INTO topics(topic, lang, prio, created_at) VALUES(?, 'ru', 0, ?)",
+                    [(t, now) for t in curriculum.TOPICS])
+    con.executemany("INSERT OR IGNORE INTO topics(topic, lang, prio, created_at) VALUES(?, 'en', 1, ?)",
+                    [(t, now) for t in curriculum.TOPICS_EN])
+    con.executemany("INSERT OR IGNORE INTO words(word, lang, created_at) VALUES(?, 'ru', ?)",
+                    [(w, now) for w in curriculum.WORDS])
+    set_setting(con, "curriculum_seeded", "1")
+    con.commit()
 
 
 def get_setting(con, key):

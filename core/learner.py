@@ -84,6 +84,58 @@ def study(con, query, lang, log):
     return added
 
 
+def study_topic(con, title, lang, log):
+    """Изучить статью по известному названию (учебный план/ссылка); если нет — поискать."""
+    try:
+        n = ingest_title(con, title, lang, trust=1.0)
+    except Exception as e:
+        log.append(f"⚠ «{title}»: {e}")
+        return None
+    if n:
+        log.append(f"📥 «{title}» ({lang}): +{n} фрагм.")
+        return n
+    return study(con, title, lang, log)  # прямым названием не нашли — пробуем поиск
+
+
+def queue_links(con, title, lang, limit=4):
+    """Поставить в очередь статьи, на которые ссылается изученная — дерево знаний."""
+    try:
+        links = web.article_links(title, lang, limit=limit)
+    except Exception:
+        return
+    now = time.time()
+    con.executemany("INSERT OR IGNORE INTO topics(topic, lang, prio, created_at) VALUES(?, ?, 3, ?)",
+                    [(l, lang, now) for l in links])
+    con.commit()
+
+
+def learn_words(con, log, limit=5):
+    """Словарь: берёт слова из очереди и сохраняет значения и переводы из Wiktionary."""
+    rows = con.execute("SELECT id, word, lang FROM words WHERE status='queued' ORDER BY id LIMIT ?",
+                       (limit,)).fetchall()
+    added = 0
+    for r in rows:
+        try:
+            art = web.wiktionary(r["word"], r["lang"])
+        except Exception as e:
+            log.append(f"⚠ словарь «{r['word']}»: {e}")
+            return added  # вероятно нет сети — остановимся, слова останутся в очереди
+        if art and art["text"]:
+            now = time.time()
+            chunks = chunk_article(art["text"]) or [art["text"][:500]]
+            con.executemany(
+                "INSERT INTO knowledge(source, title, text, url, trust, created_at) "
+                "VALUES('wiktionary', ?, ?, ?, 1.0, ?)",
+                [(f"{art['title']} (словарь)", c, art["url"], now) for c in chunks])
+            con.execute("UPDATE words SET status='done' WHERE id=?", (r["id"],))
+            added += len(chunks)
+            log.append(f"📖 слово «{r['word']}»: +{len(chunks)} фрагм.")
+        else:
+            con.execute("UPDATE words SET status='notfound' WHERE id=?", (r["id"],))
+        con.commit()
+    return added
+
+
 def run_cycle(brain, trigger="auto"):
     if not _cycle_lock.acquire(blocking=False):
         return {"ok": False, "error": "Цикл обучения уже идёт"}
@@ -106,23 +158,25 @@ def _run(brain, trigger):
     log_id = cur.lastrowid
     con.commit()
 
-    # 1. САМОАНАЛИЗ
-    todo = []  # (тип, id, текст)
-    for r in con.execute("SELECT id, topic FROM topics WHERE status='queued' ORDER BY id LIMIT ?", (limit,)):
-        todo.append(("topic", r["id"], r["topic"]))
+    # 1. САМОАНАЛИЗ + УЧЕБНЫЙ ПЛАН
+    todo = []  # (тип, id, текст, язык)
+    # слабые места — в первую очередь
     for r in con.execute("SELECT id, question FROM unknown WHERE resolved=0 AND attempts<3 "
                          "ORDER BY times DESC, id DESC LIMIT ?", (limit,)):
-        todo.append(("unknown", r["id"], r["question"]))
+        todo.append(("unknown", r["id"], r["question"], lang))
     weak = con.execute(
         "SELECT id, question FROM conversations WHERE reviewed=0 AND channel!='code' AND (confidence<? OR rating=-1) "
         "ORDER BY id DESC LIMIT ?", (min_conf + 0.15, limit)).fetchall()
     seen = {t[2].lower() for t in todo}
     for r in weak:
         if r["question"].lower() not in seen:
-            todo.append(("weak", r["id"], r["question"]))
+            todo.append(("weak", r["id"], r["question"], lang))
             seen.add(r["question"].lower())
-    todo = todo[: limit * 2]
-    log.append(f"🧠 самоанализ: найдено {len(todo)} слабых мест")
+    # темы учебного плана / связанные статьи — заполняют остаток
+    for r in con.execute("SELECT id, topic, lang FROM topics WHERE status='queued' "
+                         "ORDER BY prio, id LIMIT ?", (limit,)):
+        todo.append(("topic", r["id"], r["topic"], r["lang"] or "ru"))
+    log.append(f"🧠 самоанализ: слабых мест + тем учебного плана — {len(todo)}")
 
     internet = s.get("internet_enabled", "1") == "1"
     before = {t[2]: brain.think(t[2])["confidence"] for t in todo if t[0] != "topic"}
@@ -132,17 +186,25 @@ def _run(brain, trigger):
     if not internet:
         log.append("🌐 интернет выключен в настройках — только самоанализ")
     else:
-        for kind, rid, text in todo:
-            n = study(con, text, lang, log)
+        for kind, rid, text, tlang in todo:
+            if kind == "topic":
+                n = study_topic(con, text, tlang, log)
+            else:
+                n = study(con, text, tlang, log)
             if n is None:  # сеть недоступна — попытка не засчитывается, попробуем в следующий раз
                 continue
             added_total += n
             if kind == "topic":
                 con.execute("UPDATE topics SET status=?, added=? WHERE id=?",
                             ("done" if n else "failed", n, rid))
+                if n:
+                    queue_links(con, text, tlang)   # ← расширяем дерево знаний
             elif kind == "unknown":
                 con.execute("UPDATE unknown SET attempts=attempts+1 WHERE id=?", (rid,))
             con.commit()
+        # 2б. СЛОВАРЬ — несколько слов за цикл
+        added_total += learn_words(con, log, limit=5) or 0
+        # запасной вариант: если совсем нечего было учить
         if not todo and s.get("explore_random", "1") == "1":
             try:
                 for t in web.random_titles(lang, 2):
