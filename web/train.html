@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolve AI — обучающая площадка</title>
+<style>
+  :root { --bg:#0a0b0f; --panel:#151821; --line:#242938; --text:#eceef4; --muted:#8a92a8; --acc:#8fb0ff; --ok:#3ecf8e; --bad:#ff6b6b;
+          --grad:linear-gradient(90deg,#4f8cff,#9b6bff,#ff6bb0); }
+  body { background:radial-gradient(1200px 600px at 10% -10%,#4f8cff14,transparent),radial-gradient(900px 500px at 100% 0,#9b6bff12,transparent),var(--bg) !important; min-height:100vh; }
+  .btn { background:var(--grad) !important; color:#fff !important; }
+  .btn.ghost { background:none !important; color:var(--text) !important; }
+  .card { border-radius:16px !important; }
+  .me { background:linear-gradient(135deg,#2a3a6b,#3b2f6b) !important; }
+  input:focus, textarea:focus { outline:none; border-color:#4f8cff; box-shadow:0 0 0 3px #4f8cff22; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:17px; margin:0; font-weight:600; } header .sp { flex:1; } header a { color:var(--acc); text-decoration:none; }
+  main { display:grid; grid-template-columns:1.2fr 1fr; gap:18px; padding:20px 24px; max-width:1300px; margin:0 auto; }
+  @media (max-width:900px) { main { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:18px; }
+  h2 { font-size:15px; margin:0 0 4px; } p.hint { color:var(--muted); margin:0 0 12px; font-size:13px; }
+  input, textarea { width:100%; background:#0b0d12; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:9px 11px; font:inherit; }
+  textarea { min-height:80px; resize:vertical; }
+  .btn { background:var(--acc); color:#0b0d12; border:0; padding:8px 14px; border-radius:7px; cursor:pointer; font:inherit; font-weight:600; white-space:nowrap; }
+  .btn.ghost { background:none; color:var(--text); border:1px solid var(--line); font-weight:400; }
+  .row { display:flex; gap:8px; align-items:center; } .stack > * + * { margin-top:8px; }
+  #chat { height:420px; overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding:4px 2px 10px; }
+  .msg { max-width:85%; padding:9px 12px; border-radius:10px; white-space:pre-wrap; }
+  .me { align-self:flex-end; background:#2a3557; } .ai { align-self:flex-start; background:#1f232d; border:1px solid var(--line); }
+  .meta { font-size:12px; color:var(--muted); margin-top:6px; display:flex; gap:8px; align-items:center; }
+  .meta button { background:none; border:1px solid var(--line); color:var(--text); border-radius:6px; cursor:pointer; padding:1px 7px; }
+  .meta button.on { border-color:var(--acc); }
+  .u { border-top:1px solid var(--line); padding:10px 0; } .u:first-child { border-top:0; }
+  .u .q { font-weight:600; } .muted { color:var(--muted); } .ok { color:var(--ok); }
+  .fix { margin-top:8px; display:none; } .fix.open { display:block; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🎓 Evolve AI · обучающая площадка</h1>
+  <span class="sp"></span>
+  <a href="/chat">💬 Чат</a>
+  <a href="/admin">Админ-панель →</a>
+</header>
+<main>
+  <div>
+    <div class="card">
+      <h2>Проверь ИИ</h2>
+      <p class="hint">Задай вопрос и оцени ответ. 👍/👎 обучают его нейро-оценщик, а под плохим ответом можно сразу написать правильный.</p>
+      <div id="chat"></div>
+      <div class="row"><input id="q" placeholder="Спроси что-нибудь…"><button class="btn" id="send">Отправить</button></div>
+    </div>
+    <div class="card stack">
+      <h2>Научить вопрос → ответ</h2>
+      <p class="hint">Самый быстрый способ: ИИ запомнит пару и будет узнавать похожие вопросы.</p>
+      <input id="tq" placeholder="Вопрос, например: Какая столица Узбекистана?">
+      <textarea id="ta" placeholder="Ответ"></textarea>
+      <div class="row"><button class="btn" id="teach">Научить</button><span id="tmsg" class="muted"></span></div>
+    </div>
+  </div>
+  <div>
+    <div class="card">
+      <h2>Вопросы без ответа</h2>
+      <p class="hint">Это ИИ не смог ответить. Он сам ищет ответы в интернете каждый цикл, но ты можешь ответить сразу.</p>
+      <div id="unknown"></div>
+    </div>
+    <div class="card stack">
+      <h2>Дать тему на изучение</h2>
+      <p class="hint">ИИ найдёт её в Википедии в следующем цикле (или нажми «Учиться сейчас»).</p>
+      <div class="row"><input id="topic" placeholder="Например: Чёрная дыра"><button class="btn" id="addTopic">В очередь</button></div>
+      <div class="row"><button class="btn ghost" id="learnNow">⚡ Учиться сейчас</button><span id="lmsg" class="muted"></span></div>
+      <div id="topics" class="muted"></div>
+    </div>
+    <div class="card stack">
+      <h2>Добавить свой текст</h2>
+      <p class="hint">Вставь любой текст (конспект, статью) — ИИ разрежет его на фрагменты знаний.</p>
+      <input id="kt" placeholder="Название">
+      <textarea id="kx" placeholder="Текст…"></textarea>
+      <div class="row"><button class="btn" id="addK">Добавить в знания</button><span id="kmsg" class="muted"></span></div>
+    </div>
+  </div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const TOKEN = "__EVOLVE_TOKEN__";
+const api = (p, body) => fetch(p, body ? {method:"POST", headers:{"Content-Type":"application/json","X-Evolve-Token":TOKEN}, body:JSON.stringify(body)} : {}).then(r => r.json());
+const flash = (el, t) => { el.textContent = t; setTimeout(() => el.textContent = "", 2500); };
+
+function add(cls, html) { const d = document.createElement("div"); d.className = "msg " + cls; d.innerHTML = html; $("#chat").append(d); $("#chat").scrollTop = 1e9; return d; }
+
+async function send() {
+  const q = $("#q").value.trim(); if (!q) return;
+  $("#q").value = ""; add("me", esc(q));
+  const r = await api("/api/chat", {q, channel:"train"});
+  const d = add("ai", esc(r.answer) + `<div class="meta">уверенность ${(r.confidence*100).toFixed(0)}%
+    <button data-r="1">👍</button><button data-r="-1">👎</button></div>
+    <div class="fix stack"><textarea placeholder="Правильный ответ…"></textarea><button class="btn">Сохранить правильный ответ</button></div>`);
+  d.querySelectorAll("[data-r]").forEach(b => b.onclick = async () => {
+    d.querySelectorAll("[data-r]").forEach(x => x.classList.toggle("on", x === b));
+    await api("/api/feedback", {id:r.id, rating:+b.dataset.r});
+    d.querySelector(".fix").classList.toggle("open", b.dataset.r === "-1");
+    loadUnknown();
+  });
+  d.querySelector(".fix .btn").onclick = async () => {
+    const a = d.querySelector(".fix textarea").value.trim(); if (!a) return;
+    await api("/api/teach", {question:q, answer:a});
+    d.querySelector(".fix").innerHTML = '<span class="ok">Запомнил ✓</span>'; loadUnknown();
+  };
+  loadUnknown();
+}
+$("#send").onclick = send; $("#q").onkeydown = e => { if (e.key === "Enter") send(); };
+
+$("#teach").onclick = async () => {
+  const r = await api("/api/teach", {question:$("#tq").value, answer:$("#ta").value});
+  if (r.ok) { $("#tq").value = $("#ta").value = ""; flash($("#tmsg"), "Запомнил ✓"); loadUnknown(); } else flash($("#tmsg"), "Заполни оба поля");
+};
+
+async function loadUnknown() {
+  const l = await api("/api/unknown?open=1&limit=30");
+  $("#unknown").innerHTML = l.length ? l.map(u => `<div class="u" data-id="${u.id}"><div class="q">${esc(u.question)}</div>
+    <div class="muted">спрашивали ${u.times} раз · попыток самообучения ${u.attempts}</div>
+    <div class="row" style="margin-top:6px"><input placeholder="Ответ…"><button class="btn">Ответить</button></div></div>`).join("")
+    : '<p class="muted">Все вопросы решены 🎉</p>';
+  $("#unknown").querySelectorAll(".u").forEach(el => el.querySelector(".btn").onclick = async () => {
+    const a = el.querySelector("input").value.trim(); if (!a) return;
+    await api("/api/teach", {question: el.querySelector(".q").textContent, answer:a, unknown_id:+el.dataset.id});
+    loadUnknown();
+  });
+}
+
+async function loadTopics() {
+  const l = await api("/api/topics?limit=10");
+  const st = {queued:"⏳ в очереди", done:"✅ изучено", failed:"❌ не найдено"};
+  $("#topics").innerHTML = l.map(t => `<div>${st[t.status]||t.status} — ${esc(t.topic)}${t.added ? ` (+${t.added})` : ""}</div>`).join("");
+}
+$("#addTopic").onclick = async () => { const t = $("#topic").value.trim(); if (!t) return; await api("/api/topic", {topic:t}); $("#topic").value = ""; loadTopics(); };
+$("#topic").onkeydown = e => { if (e.key === "Enter") $("#addTopic").click(); };
+$("#learnNow").onclick = async () => {
+  const r = await api("/api/learn_now", {}); flash($("#lmsg"), r.ok ? "Учусь… обнови через минуту" : r.error);
+  setTimeout(() => { loadTopics(); loadUnknown(); }, 15000);
+};
+$("#addK").onclick = async () => {
+  const r = await api("/api/add_knowledge", {title:$("#kt").value, text:$("#kx").value});
+  if (r.ok) { $("#kt").value = $("#kx").value = ""; flash($("#kmsg"), `Добавлено фрагментов: ${r.chunks}`); } else flash($("#kmsg"), "Вставь текст");
+};
+
+add("ai", "Привет! Я учусь. Проверь меня вопросом 👇");
+loadUnknown(); loadTopics(); setInterval(loadTopics, 10000);
+</script>
+</body>
+</html>
