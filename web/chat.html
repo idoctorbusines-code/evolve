@@ -90,6 +90,7 @@ body.code .hello .g{background-image:linear-gradient(90deg,#2fd6a0,var(--g1),var
 @keyframes shine{to{background-position:300% 0}}
 @keyframes rise{to{opacity:1;transform:none;filter:none}}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:12px}
+.learned{margin-top:22px;font-size:13px;color:var(--dim);opacity:0;animation:rise .8s .9s var(--ease) forwards}
 .card{text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 14px 40px;position:relative;min-height:110px;color:var(--text);opacity:0;animation:rise .6s var(--ease) forwards;transition:transform .25s var(--ease),border-color .25s,background .25s}
 .card:hover{transform:translateY(-3px);border-color:var(--line2);background:var(--surface2)}
 .card .ic{position:absolute;right:12px;bottom:10px;width:30px;height:30px;border-radius:50%;background:var(--bg);display:grid;place-items:center;font-size:15px}
@@ -159,7 +160,9 @@ textarea::placeholder{color:var(--dim)}
 .modal-bg{position:fixed;inset:0;background:#05060acc;backdrop-filter:blur(8px);z-index:10;display:none;place-items:center;animation:fade .25s}
 .modal-bg.open{display:grid}
 @keyframes fade{from{opacity:0}}
-.modal{width:min(560px,92vw);background:var(--surface);border:1px solid var(--line2);border-radius:22px;padding:26px;box-shadow:0 30px 80px #000a;animation:pop .35s var(--ease)}
+.modal{width:min(560px,92vw);max-height:88vh;overflow-y:auto;position:relative;background:var(--surface);border:1px solid var(--line2);border-radius:22px;padding:26px;box-shadow:0 30px 80px #000a;animation:pop .35s var(--ease)}
+.modal-x{position:absolute;top:14px;right:14px;width:34px;height:34px;border:0;border-radius:50%;background:var(--surface2);color:var(--muted);font-size:15px;cursor:pointer;display:grid;place-items:center;z-index:3}
+.modal-x:hover{color:var(--text);background:var(--line)}
 @keyframes pop{from{opacity:0;transform:scale(.95) translateY(10px)}}
 .modal h2{margin:0 0 6px;font-size:21px;letter-spacing:-.3px}
 .modal p{color:var(--muted);margin:0 0 16px;font-size:14px}
@@ -227,7 +230,8 @@ textarea::placeholder{color:var(--dim)}
 
 <div class="modal-bg" id="permModal">
   <div class="modal">
-    <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px"><div class="orb"></div><h2>Разрешить Evolve управлять компьютером?</h2></div>
+    <button class="modal-x" id="permX" title="Закрыть">✕</button>
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:8px;padding-right:28px"><div class="orb"></div><h2>Разрешить Evolve управлять компьютером?</h2></div>
     <p>Evolve Code сможет выполнять действия на этом компьютере. Выбери, что ему можно. Права можно поменять в любой момент кнопкой 🛡️.</p>
     <div id="permList"></div>
     <div class="modes2">
@@ -300,8 +304,20 @@ function renderWelcome() {
     <h1 class="hello">${words.map((w,i) => `<span class="w ${i === words.length-1 || mode==="code" ? "g" : ""}" style="animation-delay:${i*.12}s">${w}</span>`).join(" ")}</h1>
     <div class="sub">${mode === "code" ? "Скажи, что сделать: я выполню на компьютере, с твоего разрешения" : "Чем помочь сегодня?"}</div>
     <div class="cards">${SUGG[mode].map(([t,ic],i) => `<button class="card" style="animation-delay:${.55+i*.07}s" data-q="${esc(t)}">${esc(t)}<span class="ic">${ic}</span></button>`).join("")}</div>
+    ${mode === "chat" ? '<div class="learned" id="learned"></div>' : ""}
   </div>`;
   col.querySelectorAll(".card").forEach(c => c.onclick = () => { input.value = c.dataset.q; send(); });
+  if (mode === "chat") showLearned();
+}
+
+async function showLearned() {
+  try {
+    const l = await api("/api/knowledge?limit=20");
+    const titles = [...new Set(l.map(k => (k.title || "").replace(/ \(словарь\)$/, "")))]
+      .filter(t => t && t.length < 40).slice(0, 5);
+    const el = document.getElementById("learned");
+    if (el && titles.length) el.innerHTML = "🧠 Недавно выучил: " + titles.map(esc).join(" · ");
+  } catch (e) {}
 }
 
 /* ---------- chats ---------- */
@@ -498,7 +514,11 @@ function openPerm() {
 }
 $("#permBtn").onclick = openPerm;
 $("#codebar").onclick = openPerm;
-$("#permCancel").onclick = () => $("#permModal").classList.remove("open");
+function closePerm() { $("#permModal").classList.remove("open"); }
+$("#permCancel").onclick = closePerm;
+$("#permX").onclick = closePerm;
+$("#permModal").addEventListener("click", e => { if (e.target === $("#permModal")) closePerm(); });
+document.addEventListener("keydown", e => { if (e.key === "Escape") closePerm(); });
 $("#permOk").onclick = async () => {
   const perms = [...document.querySelectorAll("#permList input:checked")].map(i => i.value);
   await api("/api/code/permissions", {enabled:true, perms, mode:document.querySelector("input[name=pmode]:checked").value,
