@@ -1,0 +1,325 @@
+"""Мозг Evolve AI, написанный с нуля.
+
+Как он думает:
+1. Ищет кандидатов-ответов в своей памяти (SQLite) алгоритмом BM25:
+   - пары вопрос→ответ, которым его научили на обучающей площадке;
+   - фрагменты знаний, которые он сам скачал из интернета.
+2. Для каждого кандидата считает признаки (покрытие вопроса, сила совпадения,
+   доверие к источнику, прошлые оценки 👍/👎) и прогоняет их через свою
+   маленькую нейросеть-оценщик (логистическая регрессия). Получается «уверенность».
+3. Из лучшего фрагмента собирает ответ из самых подходящих предложений.
+4. Каждая оценка 👍/👎 — это шаг обучения оценщика (градиентный спуск).
+5. Если уверенность низкая — честно говорит «не знаю» и ставит вопрос в очередь:
+   в ближайший час он сам найдёт ответ в интернете (см. learner.py).
+"""
+import json
+import math
+import re
+import threading
+import time
+from collections import Counter, defaultdict
+
+from . import db, instant
+from .text import sentences, tokens
+
+FEATURES = ["coverage", "strength", "is_qa", "trust", "feedback", "title", "intro"]
+DEFAULT_WEIGHTS = {"coverage": 5.0, "strength": 2.0, "is_qa": 1.5, "trust": 1.5, "feedback": 1.5,
+                   "title": 1.0, "intro": 2.0, "bias": -5.3}
+DEFINE_RE = re.compile(r"\b(что так(ое|ая|ой)|кто так(ой|ая|ие)|что это|что значит|что означает|"
+                       r"what is|what are|who is|who was|определение)\b", re.IGNORECASE)
+LEARNING_RATE = 0.3
+
+
+def sigmoid(x):
+    return 1.0 / (1.0 + math.exp(-max(-30.0, min(30.0, x))))
+
+
+class BM25:
+    def __init__(self, docs, k1=1.5, b=0.75):
+        self.k1, self.b = k1, b
+        self.tfs = [Counter(d) for d in docs]
+        self.lens = [len(d) for d in docs]
+        self.n = len(docs)
+        self.avg = (sum(self.lens) / self.n) if self.n else 1.0
+        df = Counter()
+        for tf in self.tfs:
+            df.update(tf.keys())
+        self.idf = {t: math.log(1 + (self.n - c + 0.5) / (c + 0.5)) for t, c in df.items()}
+        self.max_idf = math.log(1 + (self.n + 0.5) / 0.5)
+        self.inv = defaultdict(list)
+        for i, tf in enumerate(self.tfs):
+            for t in tf:
+                self.inv[t].append(i)
+
+    def weight(self, term):
+        return self.idf.get(term, self.max_idf)
+
+    def search(self, query, k=10):
+        scores = defaultdict(float)
+        for t in set(query):
+            idf = self.idf.get(t)
+            if not idf:
+                continue
+            for i in self.inv[t]:
+                f = self.tfs[i][t]
+                norm = f + self.k1 * (1 - self.b + self.b * self.lens[i] / (self.avg or 1))
+                scores[i] += idf * f * (self.k1 + 1) / norm
+        return sorted(scores.items(), key=lambda x: -x[1])[:k]
+
+    def score_doc(self, query, i):
+        s = 0.0
+        for t in set(query):
+            f = self.tfs[i].get(t, 0)
+            if f:
+                norm = f + self.k1 * (1 - self.b + self.b * self.lens[i] / (self.avg or 1))
+                s += self.idf[t] * f * (self.k1 + 1) / norm
+        return s
+
+    def coverage(self, query, i):
+        """Какая доля вопроса (с учётом важности слов) встречается в документе."""
+        q = set(query)
+        if not q:
+            return 0.0
+        total = sum(self.weight(t) for t in q)
+        hit = sum(self.weight(t) for t in q if t in self.tfs[i])
+        return hit / total if total else 0.0
+
+    def doc_coverage(self, query, i):
+        """Какая доля документа объяснена вопросом (нужно для коротких Q&A)."""
+        terms = set(self.tfs[i])
+        if not terms:
+            return 0.0
+        q = set(query)
+        total = sum(self.weight(t) for t in terms)
+        hit = sum(self.weight(t) for t in terms if t in q)
+        return hit / total if total else 0.0
+
+
+class Brain:
+    def __init__(self):
+        db.init_db()
+        self.lock = threading.RLock()
+        self.version = None
+        self.con = db.connect()
+        self.reload()
+
+    # ---------- память ----------
+    def reload(self):
+        with self.lock:
+            con = self.con
+            self.version = db.get_setting(con, "knowledge_version")
+            self.settings = db.get_settings(con)
+            self.qa = [dict(r) for r in con.execute("SELECT id, question, answer, score FROM qa")]
+            self.qa_index = BM25([tokens(r["question"], keep_stop=True) for r in self.qa])
+            self.kn = [dict(r) for r in con.execute("SELECT id, title, text, trust, score FROM knowledge ORDER BY id")]
+            seen = set()
+            self.intro_by_term = defaultdict(list)  # слово заголовка → вступления статей
+            for i, r in enumerate(self.kn):  # первый фрагмент статьи = определение (вступление)
+                r["intro"] = 0.0 if r["title"] in seen else 1.0
+                r["title_tokens"] = set(tokens(r["title"] or ""))
+                if r["intro"]:
+                    for t in r["title_tokens"]:
+                        self.intro_by_term[t].append(i)
+                seen.add(r["title"])
+            self.kn_index = BM25([tokens((r["title"] or "") + " " + r["text"]) for r in self.kn])
+            w = dict(DEFAULT_WEIGHTS)
+            w.update({r["name"]: r["value"] for r in con.execute("SELECT name, value FROM model_weights")})
+            self.weights = w
+
+    def _maybe_reload(self):
+        v = db.get_setting(self.con, "knowledge_version")
+        if v != self.version:
+            self.reload()
+
+    def stats(self):
+        return {"qa": len(self.qa), "knowledge": len(self.kn), "weights": self.weights}
+
+    # ---------- мышление ----------
+    def _score(self, f):
+        w = self.weights
+        return sigmoid(w["bias"] + sum(w[name] * f[name] for name in FEATURES))
+
+    def _candidates(self, question):
+        q_all = tokens(question, keep_stop=True)
+        q_key = tokens(question) or q_all
+        cands = []
+        for i, s in self.qa_index.search(q_all, k=5):
+            r = self.qa[i]
+            cov = self.qa_index.coverage(q_all, i) * self.qa_index.doc_coverage(q_all, i)
+            f = {"coverage": cov, "strength": s / (s + 8), "is_qa": 1.0, "trust": 1.0,
+                 "feedback": math.tanh((r["score"] or 0) / 3), "title": 0.0, "intro": 0.0}
+            cands.append({"kind": "qa", "i": i, "f": f})
+        q_set = set(q_key)
+        q_w = sum(self.kn_index.weight(t) for t in q_set) or 1.0
+        define = 1.0 if DEFINE_RE.search(question) else 0.4  # вопрос «что такое / кто такой»
+        hits = dict(self.kn_index.search(q_key, k=30))
+        for t in q_set:  # вступления статей с подходящим заголовком — всегда в кандидатах
+            for i in self.intro_by_term.get(t, [])[:20]:
+                if i not in hits:
+                    hits[i] = self.kn_index.score_doc(q_key, i)
+        for i, s in hits.items():
+            r = self.kn[i]
+            tt = r["title_tokens"]
+            title_cov = sum(self.kn_index.weight(t) for t in q_set & tt) / q_w
+            t_w = sum(self.kn_index.weight(t) for t in tt) or 1.0
+            title_prec = sum(self.kn_index.weight(t) for t in q_set & tt) / t_w  # насколько точно совпал заголовок
+            title = title_cov * (0.5 + 0.5 * title_prec)
+            f = {"coverage": self.kn_index.coverage(q_key, i), "strength": s / (s + 8), "is_qa": 0.0,
+                 "trust": r["trust"] if r["trust"] is not None else 1.0,
+                 "feedback": math.tanh((r["score"] or 0) / 3),
+                 "title": title, "intro": r["intro"] * title * define}
+            cands.append({"kind": "knowledge", "i": i, "f": f})
+        for c in cands:
+            c["conf"] = self._score(c["f"])
+        cands.sort(key=lambda c: -c["conf"])
+        return cands, q_key
+
+    def _compose(self, idx, q_key):
+        """Собирает ответ из самых подходящих предложений фрагмента."""
+        doc = self.kn[idx]
+        sents = sentences(doc["text"])
+        q = set(q_key)
+        scored = []
+        for n, s in enumerate(sents):
+            st = set(tokens(s))
+            score = sum(self.kn_index.weight(t) for t in q & st)
+            scored.append((score, n, s))
+        best = sorted(scored, key=lambda x: (-x[0], x[1]))[:3]
+        if not best or best[0][0] == 0:
+            chosen = sents[:2]
+        else:
+            keep = sorted(n for sc, n, _ in best if sc > 0)  # порядок как в исходном тексте
+            chosen = [sents[n] for n in keep]
+        out, total = [], 0
+        for s in chosen:
+            if total + len(s) > 700 and out:
+                break
+            out.append(s)
+            total += len(s)
+        return " ".join(out)
+
+    def think(self, question):
+        """Ответ без записи в журнал (нужен для самопроверки)."""
+        with self.lock:
+            self._maybe_reload()
+            cands, q_key = self._candidates(question)
+            name = self.settings.get("bot_name", "Evolve")
+            min_conf = float(self.settings.get("min_confidence", 0.35))
+            if not cands:
+                return {"answer": None, "confidence": 0.0, "kind": "unknown", "ref_id": None,
+                        "features": None, "source": None, "min_conf": min_conf}
+            best = cands[0]
+            if best["kind"] == "qa":
+                r = self.qa[best["i"]]
+                text, ref, source = r["answer"].replace("{name}", name), r["id"], "обучение"
+            else:
+                r = self.kn[best["i"]]
+                text, ref, source = self._compose(best["i"], q_key), r["id"], r["title"]
+            return {"answer": text, "confidence": best["conf"], "kind": best["kind"], "ref_id": ref,
+                    "features": best["f"], "source": source, "min_conf": min_conf}
+
+    def answer(self, question, channel="chat", chat_id=None):
+        question = (question or "").strip()
+        if not question:
+            return {"id": None, "answer": "Напиши вопрос 🙂", "confidence": 0, "source": None}
+        fast = instant.answer(question)  # калькулятор / время / система — точный мгновенный ответ
+        if fast:
+            text, src = fast
+            with self.lock:
+                cur = self.con.execute(
+                    "INSERT INTO conversations(question, answer, confidence, kind, channel, chat_id, reviewed, "
+                    "created_at) VALUES(?,?,1,'instant',?,?,1,?)", (question, text, channel, chat_id, time.time()))
+                self.con.commit()
+            return {"id": cur.lastrowid, "answer": text, "confidence": 1.0, "source": src, "known": True}
+        res = self.think(question)
+        conf, min_conf = res["confidence"], res["min_conf"]
+        if res["answer"] is None or conf < min_conf:
+            kind = "unknown"
+            if (res["answer"] and res["kind"] == "knowledge" and conf >= min_conf * 0.6
+                    and res["features"]["coverage"] >= 0.75):
+                text = ("Я пока не уверен, но, возможно, это поможет:\n" + res["answer"] +
+                        "\n\n(Я запомнил вопрос и изучу тему в ближайшем цикле обучения.)")
+            else:
+                text = ("Пока не знаю ответа 🤔 Я запомнил вопрос — в ближайший час изучу эту тему "
+                        "в интернете. Или научи меня на обучающей площадке.")
+            self._remember_unknown(question)
+        else:
+            kind, text = res["kind"], res["answer"]
+            if res["kind"] == "knowledge":
+                text += f"\n\n📚 Источник: {res['source']}"
+        with self.lock:
+            cur = self.con.execute(
+                "INSERT INTO conversations(question, answer, confidence, kind, ref_id, features, channel, chat_id,"
+                " created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+                (question, text, conf, res["kind"], res["ref_id"],
+                 json.dumps(res["features"]) if res["features"] else None, channel, chat_id, time.time()),
+            )
+            if res["kind"] == "knowledge" and res["ref_id"]:
+                self.con.execute("UPDATE knowledge SET uses=uses+1 WHERE id=?", (res["ref_id"],))
+            self.con.commit()
+        return {"id": cur.lastrowid, "answer": text, "confidence": round(conf, 3),
+                "source": res["source"], "known": kind != "unknown"}
+
+    def _remember_unknown(self, question):
+        with self.lock:
+            self.con.execute(
+                "INSERT INTO unknown(question, created_at) VALUES(?, ?) "
+                "ON CONFLICT(question) DO UPDATE SET times=times+1, resolved=0",
+                (question, time.time()),
+            )
+            self.con.commit()
+
+    # ---------- обучение ----------
+    def feedback(self, conv_id, rating):
+        """👍 = 1, 👎 = -1. Обучает оценщика и меняет репутацию источника."""
+        rating = 1 if int(rating) > 0 else -1
+        with self.lock:
+            row = self.con.execute("SELECT * FROM conversations WHERE id=?", (conv_id,)).fetchone()
+            if not row:
+                return False
+            self.con.execute("UPDATE conversations SET rating=? WHERE id=?", (rating, conv_id))
+            table = {"qa": "qa", "knowledge": "knowledge"}.get(row["kind"])
+            if table and row["ref_id"]:
+                self.con.execute(f"UPDATE {table} SET score=score+? WHERE id=?", (rating, row["ref_id"]))
+            was_unknown = (row["confidence"] or 0) < float(self.settings.get("min_confidence", 0.35))
+            # 👍 за честное «не знаю» не должно учить оценщик, что слабый кандидат — хороший
+            if row["features"] and not (was_unknown and rating > 0):
+                f = json.loads(row["features"])
+                y = 1.0 if rating > 0 else 0.0
+                p = self._score(f)
+                grad = p - y
+                self.weights["bias"] -= LEARNING_RATE * grad
+                for name in FEATURES:
+                    self.weights[name] -= LEARNING_RATE * grad * f.get(name, 0.0)
+                self.con.executemany(
+                    "INSERT INTO model_weights(name, value) VALUES(?, ?) "
+                    "ON CONFLICT(name) DO UPDATE SET value=excluded.value",
+                    list(self.weights.items()),
+                )
+            if rating < 0:  # плохой ответ — вопрос уходит на переизучение
+                self.con.execute(
+                    "INSERT INTO unknown(question, created_at) VALUES(?, ?) "
+                    "ON CONFLICT(question) DO UPDATE SET times=times+1, resolved=0",
+                    (row["question"], time.time()),
+                )
+            self.con.commit()
+            db.bump_version(self.con)
+        return True
+
+    def teach(self, question, answer):
+        question, answer = (question or "").strip(), (answer or "").strip()
+        if not question or not answer:
+            return False
+        with self.lock:
+            self.con.execute("INSERT INTO qa(question, answer, source, created_at) VALUES(?, ?, 'user', ?)",
+                             (question, answer, time.time()))
+            self.con.execute("UPDATE unknown SET resolved=1 WHERE question=?", (question,))
+            self.con.commit()
+            db.bump_version(self.con)
+        return True
+
+    def reset_weights(self):
+        with self.lock:
+            self.con.execute("DELETE FROM model_weights")
+            self.con.commit()
+            db.bump_version(self.con)
