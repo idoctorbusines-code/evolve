@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Evolve AI — админ-панель</title>
+<style>
+  :root { --bg:#0a0b0f; --panel:#151821; --line:#242938; --text:#eceef4; --muted:#8a92a8; --acc:#8fb0ff; --ok:#3ecf8e; --bad:#ff6b6b;
+          --grad:linear-gradient(90deg,#4f8cff,#9b6bff,#ff6bb0); }
+  body { background:radial-gradient(1200px 600px at 10% -10%,#4f8cff14,transparent),radial-gradient(900px 500px at 100% 0,#9b6bff12,transparent),var(--bg) !important; min-height:100vh; }
+  header h1::before { content:""; display:inline-block; width:18px; height:18px; border-radius:50%; vertical-align:-3px; margin-right:8px;
+          background:conic-gradient(#4f8cff,#9b6bff,#ff6bb0,#4f8cff); -webkit-mask:radial-gradient(circle,transparent 4px,#000 5px); mask:radial-gradient(circle,transparent 4px,#000 5px); }
+  .btn { background:var(--grad) !important; color:#fff !important; }
+  .btn.ghost, .btn.del { background:none !important; }
+  .btn.ghost { color:var(--text) !important; } .btn.del { color:var(--bad) !important; }
+  .card { border-radius:14px !important; transition:transform .25s, border-color .25s; }
+  .card:hover { transform:translateY(-2px); border-color:#2f3547; }
+  .bar i { background:var(--grad) !important; }
+  * { box-sizing:border-box; }
+  body { margin:0; font:14px/1.5 "Segoe UI", system-ui, sans-serif; background:var(--bg); color:var(--text); }
+  header { display:flex; align-items:center; gap:16px; padding:14px 24px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:2; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header .sp { flex:1; }
+  header a { color:var(--acc); text-decoration:none; }
+  nav { display:flex; gap:4px; padding:10px 24px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  nav button { background:none; border:1px solid transparent; color:var(--muted); padding:6px 12px; border-radius:6px; cursor:pointer; font:inherit; }
+  nav button.on { color:var(--text); border-color:var(--line); background:var(--panel); }
+  main { padding:20px 24px; max-width:1200px; margin:0 auto; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(180px,1fr)); gap:12px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  .card .k { color:var(--muted); font-size:12px; }
+  .card .v { font-size:24px; font-weight:600; margin-top:2px; font-variant-numeric:tabular-nums; }
+  h2 { font-size:15px; margin:24px 0 10px; }
+  table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  td.n { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .muted { color:var(--muted); }
+  .btn { background:var(--acc); color:#0b0d12; border:0; padding:8px 14px; border-radius:7px; cursor:pointer; font:inherit; font-weight:600; }
+  .btn.ghost { background:none; color:var(--text); border:1px solid var(--line); font-weight:400; }
+  .btn.del { background:none; color:var(--bad); border:1px solid var(--line); padding:3px 8px; font-weight:400; }
+  input, select, textarea { background:#0b0d12; color:var(--text); border:1px solid var(--line); border-radius:7px; padding:8px 10px; font:inherit; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .pill { display:inline-block; padding:1px 8px; border-radius:99px; font-size:12px; border:1px solid var(--line); }
+  .ok { color:var(--ok); } .bad { color:var(--bad); }
+  .log { white-space:pre-wrap; font-size:13px; color:var(--muted); margin:6px 0 0; }
+  .clip { max-width:520px; }
+  .set { display:grid; grid-template-columns:260px 1fr; gap:12px 16px; align-items:center; max-width:680px; }
+  .bar { height:6px; background:#0b0d12; border-radius:6px; overflow:hidden; width:80px; display:inline-block; vertical-align:middle; }
+  .bar i { display:block; height:100%; background:var(--acc); }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Evolve AI · админ-панель</h1>
+  <span id="status" class="pill">…</span>
+  <span class="sp"></span>
+  <a href="/chat">💬 Чат</a>
+  <a href="/train">Обучающая площадка →</a>
+</header>
+<nav id="tabs">
+  <button data-t="overview" class="on">Обзор</button>
+  <button data-t="logs">Журнал обучения</button>
+  <button data-t="convs">Диалоги</button>
+  <button data-t="unknown">Без ответа</button>
+  <button data-t="knowledge">Знания</button>
+  <button data-t="qa">Вопрос-ответ</button>
+  <button data-t="settings">Настройки</button>
+</nav>
+<main>
+  <section id="overview">
+    <div class="row" style="margin-bottom:14px">
+      <button class="btn" id="learnNow">⚡ Учиться сейчас</button>
+      <span class="muted" id="nextRun"></span>
+    </div>
+    <div class="grid" id="cards"></div>
+    <h2>Последний цикл обучения</h2>
+    <div class="card" id="lastCycle"></div>
+    <h2>Нейро-оценщик уверенности (веса учатся на 👍/👎)</h2>
+    <div class="card"><div id="weights" class="row"></div>
+      <div style="margin-top:10px"><button class="btn ghost" id="resetW">Сбросить веса</button></div></div>
+  </section>
+  <section id="logs" class="hidden"></section>
+  <section id="convs" class="hidden"></section>
+  <section id="unknown" class="hidden"></section>
+  <section id="knowledge" class="hidden">
+    <div class="row" style="margin-bottom:12px">
+      <input id="kq" placeholder="Поиск по знаниям…" style="width:320px">
+      <button class="btn ghost" id="kSearch">Найти</button>
+    </div>
+    <div id="kList"></div>
+  </section>
+  <section id="qa" class="hidden"></section>
+  <section id="settings" class="hidden">
+    <div class="card"><div class="set" id="setForm"></div>
+      <div style="margin-top:16px"><button class="btn" id="saveSet">Сохранить</button> <span id="setMsg" class="muted"></span></div>
+    </div>
+  </section>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const dt = t => t ? new Date(t*1000).toLocaleString("ru-RU") : "—";
+const TOKEN = "__EVOLVE_TOKEN__";
+const api = (p, body) => fetch(p, body ? {method:"POST", headers:{"Content-Type":"application/json","X-Evolve-Token":TOKEN}, body:JSON.stringify(body)} : {}).then(r => r.json());
+const bar = v => `<span class="bar"><i style="width:${Math.round((v||0)*100)}%"></i></span> ${(v||0).toFixed(2)}`;
+const delBtn = (t,id) => `<button class="btn del" onclick="del('${t}',${id})">удалить</button>`;
+let tab = "overview";
+
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("main section").forEach(s => s.classList.toggle("hidden", s.id !== b.dataset.t));
+  tab = b.dataset.t; load();
+});
+
+async function del(t, id) { if (confirm("Удалить запись?")) { await api("/api/delete", {table:t, id}); load(); } }
+
+function logHtml(c) {
+  let d = []; try { d = JSON.parse(c.details || "[]"); } catch(e) {}
+  return `<div class="row"><b>#${c.id}</b> <span class="pill">${c.trigger === "auto" ? "по расписанию" : "вручную"}</span>
+    <span class="muted">${dt(c.started_at)}</span>
+    <span>изучено: ${c.studied}</span><span>новых фрагментов: ${c.added}</span><span>решено: ${c.resolved}</span>
+    <span class="${c.avg_gain>0?'ok':''}">рост уверенности: ${(c.avg_gain||0).toFixed(2)}</span>
+    ${c.finished_at ? "" : '<span class="pill">идёт…</span>'}</div><div class="log">${esc(d.join("\n"))}</div>`;
+}
+
+async function overview() {
+  const s = await api("/api/stats");
+  const cards = [["Фрагментов знаний", s.knowledge], ["Изучено статей", s.articles], ["Пар вопрос-ответ", s.qa],
+    ["Диалогов", s.conversations], ["Вопросов без ответа", s.unknown_open], ["Решено самостоятельно", s.unknown_resolved],
+    ["Циклов обучения", s.cycles], ["Оценок 👍 / всего", `${s.liked} / ${s.rated}`],
+    ["Средняя уверенность", (s.avg_conf ?? 0).toFixed(2)], ["Размер базы", (s.db_size/1048576).toFixed(1)+" МБ"]];
+  $("#cards").innerHTML = cards.map(([k,v]) => `<div class="card"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+  const mins = Math.max(0, Math.round((s.next_run_at - s.now)/60));
+  $("#nextRun").textContent = s.learning ? "Идёт цикл обучения…" : `Следующий цикл через ~${mins} мин`;
+  $("#status").textContent = s.learning ? "🟡 учится" : "🟢 работает";
+  $("#lastCycle").innerHTML = s.last_cycle ? logHtml(s.last_cycle) : '<span class="muted">Ещё не было циклов</span>';
+  $("#weights").innerHTML = Object.entries(s.weights).map(([k,v]) => `<span class="pill">${k}: ${v.toFixed(2)}</span>`).join("");
+}
+
+async function logs() {
+  const l = await api("/api/logs?limit=50");
+  $("#logs").innerHTML = l.length ? l.map(c => `<div class="card" style="margin-bottom:10px">${logHtml(c)}</div>`).join("") : '<p class="muted">Журнал пуст</p>';
+}
+
+async function convs() {
+  const l = await api("/api/conversations?limit=100");
+  $("#convs").innerHTML = `<table><tr><th>Время</th><th>Вопрос</th><th>Ответ</th><th>Уверенность</th><th>Оценка</th><th>Откуда</th></tr>` +
+    l.map(c => `<tr><td class="n muted">${dt(c.created_at)}</td><td>${esc(c.question)}</td><td class="clip">${esc(c.answer).slice(0,300)}</td>
+    <td class="n">${bar(c.confidence)}</td><td>${c.rating>0?'👍':c.rating<0?'👎':'—'}</td><td class="muted">${c.channel}</td></tr>`).join("") + "</table>";
+}
+
+async function unknown() {
+  const l = await api("/api/unknown?open=0&limit=200");
+  $("#unknown").innerHTML = `<p class="muted">Вопросы, на которые ИИ не смог ответить. Он сам ищет ответы каждый цикл (до 3 попыток). Ответить вручную можно на <a href="/train" style="color:var(--acc)">обучающей площадке</a>.</p>
+    <table><tr><th>Вопрос</th><th>Спрашивали</th><th>Попыток</th><th>Статус</th><th></th></tr>` +
+    l.map(u => `<tr><td>${esc(u.question)}</td><td class="n">${u.times}</td><td class="n">${u.attempts}</td>
+    <td>${u.resolved ? '<span class="ok">решён</span>' : '<span class="bad">открыт</span>'}</td><td>${delBtn("unknown",u.id)}</td></tr>`).join("") + "</table>";
+}
+
+async function knowledge() {
+  const l = await api("/api/knowledge?limit=100&q=" + encodeURIComponent($("#kq").value));
+  $("#kList").innerHTML = `<table><tr><th>Статья</th><th>Фрагмент</th><th>Оценки</th><th>Использован</th><th></th></tr>` +
+    l.map(k => `<tr><td>${k.url ? `<a style="color:var(--acc)" target="_blank" href="${esc(k.url)}">${esc(k.title)}</a>` : esc(k.title)}<div class="muted">${k.source}</div></td>
+    <td class="clip">${esc(k.text).slice(0,260)}…</td><td class="n">${k.score}</td><td class="n">${k.uses}</td><td>${delBtn("knowledge",k.id)}</td></tr>`).join("") + "</table>";
+}
+$("#kSearch").onclick = knowledge;
+$("#kq").onkeydown = e => { if (e.key === "Enter") knowledge(); };
+
+async function qa() {
+  const l = await api("/api/qa?limit=200");
+  $("#qa").innerHTML = `<table><tr><th>Вопрос</th><th>Ответ</th><th>Источник</th><th>Оценки</th><th></th></tr>` +
+    l.map(r => `<tr><td>${esc(r.question)}</td><td class="clip">${esc(r.answer)}</td><td class="muted">${r.source}</td><td class="n">${r.score}</td><td>${delBtn("qa",r.id)}</td></tr>`).join("") + "</table>";
+}
+
+const SETS = [
+  ["bot_name", "Имя ИИ", "text"],
+  ["learn_interval_min", "Интервал самообучения (минуты)", "number"],
+  ["internet_enabled", "Учиться через интернет", "bool"],
+  ["wiki_lang", "Язык Википедии", ["ru","en","uz","kk","uk"]],
+  ["topics_per_cycle", "Тем за один цикл", "number"],
+  ["min_confidence", "Порог уверенности (0–1)", "number"],
+  ["explore_random", "Изучать случайные статьи, когда нечего учить", "bool"],
+];
+async function settings() {
+  const s = await api("/api/settings");
+  $("#setForm").innerHTML = SETS.map(([k, label, type]) => {
+    let inp;
+    if (type === "bool") inp = `<select id="s_${k}"><option value="1">да</option><option value="0">нет</option></select>`;
+    else if (Array.isArray(type)) inp = `<select id="s_${k}">${type.map(o => `<option>${o}</option>`).join("")}</select>`;
+    else inp = `<input id="s_${k}" type="${type}" step="any">`;
+    return `<label class="muted">${label}</label>${inp}`;
+  }).join("");
+  SETS.forEach(([k]) => $("#s_"+k).value = s[k]);
+}
+$("#saveSet").onclick = async () => {
+  const d = {}; SETS.forEach(([k]) => d[k] = $("#s_"+k).value);
+  await api("/api/settings", d); $("#setMsg").textContent = "Сохранено ✓"; setTimeout(() => $("#setMsg").textContent = "", 2000);
+};
+
+$("#learnNow").onclick = async () => {
+  const r = await api("/api/learn_now", {}); if (!r.ok) alert(r.error);
+  setTimeout(load, 800);
+};
+$("#resetW").onclick = async () => { if (confirm("Сбросить обученные веса?")) { await api("/api/reset_weights", {}); load(); } };
+
+function load() { ({overview, logs, convs, unknown, knowledge, qa, settings})[tab]().catch(e => $("#status").textContent = "🔴 нет связи"); }
+load();
+setInterval(() => { if (tab === "overview" || tab === "logs") load(); }, 5000);
+</script>
+</body>
+</html>
