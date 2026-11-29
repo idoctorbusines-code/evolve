@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib
 import hmac
 
-from core import accounts, agent, backup_usb, consent, db, learner, persist  # noqa: E402
+from core import accounts, agent, backup_usb, consent, db, learner, persist, vision  # noqa: E402
 from core.brain import Brain  # noqa: E402
 from core.config import DATA_DIR, DB_PATH, DOMAIN, HOST, LOG_PATH, PORT, PORT2, WEB_DIR  # noqa: E402
 
@@ -90,7 +90,8 @@ PAGES = {"/": "chat.html", "/chat": "chat.html", "/admin": "admin.html", "/train
 # API, доступные любому вошедшему пользователю; остальное /api/* — только владельцу.
 USER_API = {"/api/stats", "/api/chat", "/api/chats", "/api/chat_messages",
             "/api/chats/delete", "/api/chats/rename", "/api/feedback", "/api/me",
-            "/api/models", "/api/apex/status", "/api/apex/complete", "/api/status"}
+            "/api/models", "/api/apex/status", "/api/apex/complete", "/api/status", "/api/learn_image",
+            "/api/learn_file", "/api/simpler", "/api/related", "/api/know_search"}
 CODE_LOCK = threading.Lock()
 
 
@@ -317,6 +318,10 @@ class Handler(BaseHTTPRequestHandler):
                 {"id": "apex", "name": "Evolve Apex", "desc": "Эксклюзив — после испытаний", "locked": not apex}],
                 "apex": apex, "owner": owner, "limit": lim,
                 "used": 0 if owner else self._usage_today(con, self.user["id"])}
+        if path == "/api/related":        # похожие вопросы (новая фича)
+            return {"related": BRAIN.related(q.get("q", ""), 3)}
+        if path == "/api/know_search":    # «что ты знаешь?» — поиск по базе знаний (новая фича)
+            return {"titles": BRAIN.search_titles(q.get("q", ""), 14)}
         if path == "/api/apex/status":
             f = self._user_flags(con, self.user["id"])
             steps = f.get("apex_steps", {})
@@ -412,6 +417,39 @@ class Handler(BaseHTTPRequestHandler):
         uid = self.user["id"]
         if path == "/api/chat":
             return self._chat(con, d)
+        if path == "/api/learn_image":   # обучение по фото (OCR)
+            if not vision.available():
+                return {"ok": False, "answer": "📷 Чтение картинок пока не подключено. Нужен бесплатный OCR "
+                        "(Tesseract) — тогда я смогу читать текст с фото: книги, скриншоты, таблички. "
+                        "Полное «понимание» картинок требует зрительной модели, а это уже внешний ИИ."}
+            try:
+                import base64 as _b64
+                raw = _b64.b64decode((d.get("image") or "").split(",")[-1])
+            except Exception:
+                return {"ok": False, "answer": "Не удалось прочитать картинку."}
+            txt = vision.read_text(raw)
+            if not txt:
+                return {"ok": True, "answer": "На картинке я не нашёл текста 🙂 Пока я умею учиться только "
+                        "по тексту на фото (страницы, скриншоты)."}
+            name = (d.get("name") or f"Фото {time.strftime('%d.%m %H:%M')}")
+            n = learner.ingest_article(con, {"title": name, "text": txt, "url": ""}, "image", trust=0.8)
+            BRAIN.reload()
+            return {"ok": True, "learned": n, "answer": f"📷 Прочитал текст с картинки и запомнил ({n} фрагм.):\n\n{txt[:900]}"}
+        if path == "/api/simpler":       # «объясни проще» — короткий ответ (новая фича)
+            s = BRAIN.simpler((d.get("q") or "").strip())
+            return {"ok": bool(s), "answer": s or "Пока не могу сказать короче — я ещё учусь этой теме 🙂"}
+        if path == "/api/learn_file":     # обучение по текстовому файлу .txt/.md (новая фича)
+            text = (d.get("text") or "").strip()
+            if len(text) < 40:
+                return {"ok": False, "answer": "Файл пустой или слишком короткий для обучения."}
+            name = (d.get("name") or f"Файл {time.strftime('%d.%m %H:%M')}")[:120]
+            n = learner.ingest_article(con, {"title": name, "text": text[:60000], "url": ""}, "file", trust=0.8)
+            BRAIN.reload()
+            if not n:
+                return {"ok": True, "answer": "Я прочитал файл, но не нашёл, что можно запомнить (возможно, "
+                        "это не связный текст, или всё уже знаю)."}
+            return {"ok": True, "learned": n, "answer": f"📄 Выучил из файла «{name}» — {n} новых фрагм. знаний. "
+                    "Спроси меня что-нибудь по нему!"}
         if path == "/api/apex/complete":
             step, ans = d.get("step"), (d.get("answer") or "").strip()
             f = self._user_flags(con, uid)
