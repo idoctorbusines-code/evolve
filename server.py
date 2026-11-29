@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib
 import hmac
 
-from core import agent, consent, db, learner, persist  # noqa: E402
+from core import accounts, agent, consent, db, learner, persist  # noqa: E402
 from core.brain import Brain  # noqa: E402
 from core.config import DATA_DIR, DB_PATH, DOMAIN, HOST, LOG_PATH, PORT, PORT2, WEB_DIR  # noqa: E402
 
@@ -86,6 +86,9 @@ def _auth_cookie():
 
 _load_auth()
 PAGES = {"/": "chat.html", "/chat": "chat.html", "/admin": "admin.html", "/train": "train.html", "/login": "login.html"}
+# API, доступные любому вошедшему пользователю; остальное /api/* — только владельцу.
+USER_API = {"/api/stats", "/api/chat", "/api/chats", "/api/chat_messages",
+            "/api/chats/delete", "/api/chats/rename", "/api/feedback", "/api/me"}
 CODE_LOCK = threading.Lock()
 
 
@@ -141,14 +144,54 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _authed(self):
-        if not PASSWORD_HASH:
-            return True
+    def _is_local_host(self):
+        # Запрос пришёл на локальный адрес (с этого же ПК), а не из интернета/туннеля.
+        h = (self.headers.get("Host") or "").lower().split(":")[0]
+        return h in ("127.0.0.1", "localhost", DOMAIN)
+
+    def _cookie(self, name):
         for part in (self.headers.get("Cookie") or "").split(";"):
             part = part.strip()
-            if part.startswith("ev_auth="):
-                return hmac.compare_digest(part[8:], _auth_cookie())
-        return False
+            if part.startswith(name + "="):
+                return part[len(name) + 1:]
+        return None
+
+    def _current_user(self):
+        """Текущий пользователь: по cookie-сессии; локально — автоматически владелец."""
+        con = db.connect()
+        try:
+            user = accounts.user_from_session(con, self._cookie("ev_sess"))
+            if not user and self._is_local_host():
+                user = accounts.ensure_local_owner(con)
+            return user
+        finally:
+            con.close()
+
+    def _owner_only(self, path):
+        if not path.startswith("/api/"):
+            return False
+        if path in USER_API or path.startswith("/api/code/") or path.startswith("/api/account"):
+            return False
+        return True
+
+    def _account(self, con, path):
+        d = self._body()
+        if path == "/api/account/logout":
+            return self._send(200, {"ok": True}, cookie="ev_sess=; Path=/; Max-Age=0")
+        username, password = d.get("username"), d.get("password")
+        if path == "/api/account/register":
+            is_owner = bool(accounts.owner_code()) and d.get("owner_code") == accounts.owner_code()
+            user, err = accounts.create_user(con, username, password, is_owner=is_owner)
+            if err:
+                return self._send(200, {"ok": False, "error": err})
+            log(f"новый аккаунт: {user['username']} ({user['role']})")
+        else:
+            user = accounts.check_login(con, username, password)
+            if not user:
+                return self._send(200, {"ok": False, "error": "Неверный логин или пароль"})
+        tok = accounts.make_session(con, user["id"])
+        return self._send(200, {"ok": True, "user": accounts.public_user(user)},
+                          cookie=f"ev_sess={tok}; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly")
 
     def _page(self, name):
         with open(os.path.join(WEB_DIR, name), "rb") as f:
@@ -185,16 +228,22 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if not self._host_ok() or not self._code_local_ok(u.path):
             return
-        if PASSWORD_HASH and not self._authed() and u.path != "/login" and not u.path.startswith("/favicon"):
-            if u.path in PAGES or u.path == "/" or not u.path.startswith("/api/"):
-                return self._page("login.html")   # не вошёл → страница входа
-            return self._send(401, {"error": "login"})
+        if u.path in ("/favicon.ico", "/evolve.ico") and os.path.exists(os.path.join(WEB_DIR, "evolve.ico")):
+            with open(os.path.join(WEB_DIR, "evolve.ico"), "rb") as f:
+                return self._send(200, f.read(), "image/x-icon")
+        self.user = self._current_user()
+        if u.path != "/login":                       # вход свободен; остальное — после авторизации
+            if not self.user:
+                if u.path.startswith("/api/"):
+                    return self._send(401, {"error": "login"})
+                return self._page("login.html")
+            if u.path in ("/admin", "/train") and self.user["role"] != "owner":
+                return self._page("chat.html")       # не владелец → в чат
+            if self._owner_only(u.path) and self.user["role"] != "owner":
+                return self._send(403, {"error": "только для владельца"})
         try:
             if u.path in PAGES:
                 return self._page(PAGES[u.path])
-            if u.path in ("/favicon.ico", "/evolve.ico") and os.path.exists(os.path.join(WEB_DIR, "evolve.ico")):
-                with open(os.path.join(WEB_DIR, "evolve.ico"), "rb") as f:
-                    return self._send(200, f.read(), "image/x-icon")
             con = db.connect()
             try:
                 return self._send(200, self.api_get(con, u.path, q))
@@ -253,9 +302,18 @@ class Handler(BaseHTTPRequestHandler):
             return rows(con, "SELECT * FROM topics ORDER BY id DESC LIMIT ? OFFSET ?", (limit, offset))
         if path == "/api/settings":
             return db.get_settings(con)
+        if path == "/api/me":
+            return {"user": accounts.public_user(self.user), "owner_code_set": bool(accounts.owner_code())}
+        if path == "/api/users":   # только владелец (гейт в do_GET)
+            return rows(con, "SELECT id, username, role, created_at, last_seen, "
+                             "(SELECT COUNT(*) FROM chats WHERE chats.user_id=users.id) chats FROM users ORDER BY id")
+        uid = self.user["id"]
         if path == "/api/chats":
-            return rows(con, "SELECT * FROM chats ORDER BY updated_at DESC LIMIT 200")
+            return rows(con, "SELECT * FROM chats WHERE user_id=? ORDER BY updated_at DESC LIMIT 200", (uid,))
         if path == "/api/chat_messages":
+            if not con.execute("SELECT 1 FROM chats WHERE id=? AND user_id=?",
+                               (int(q["chat_id"]), uid)).fetchone():
+                return []   # чужой чат не показываем
             out = []
             for r in rows(con, "SELECT id, question, answer, confidence, kind, rating, channel, created_at "
                                "FROM conversations WHERE chat_id=? ORDER BY id", (int(q["chat_id"]),)):
@@ -288,17 +346,17 @@ class Handler(BaseHTTPRequestHandler):
         bad_origin = origin and not ALLOW_ANY_HOST and origin.split("//")[-1].lower() not in ALLOWED_HOSTS
         if self.headers.get("X-Evolve-Token") != TOKEN or bad_origin:
             return self._send(403, {"error": "bad token — обнови страницу"})
-        if u.path == "/api/login":
+        if u.path in ("/api/account/register", "/api/account/login", "/api/account/logout"):
+            con = db.connect()
             try:
-                pw = (self._body().get("password") or "").encode()
-            except Exception:
-                pw = b""
-            if PASSWORD_HASH and hmac.compare_digest(hashlib.sha256(pw).hexdigest(), PASSWORD_HASH):
-                return self._send(200, {"ok": True},
-                                  cookie=f"ev_auth={_auth_cookie()}; Path=/; Max-Age=2592000; SameSite=Lax; HttpOnly")
-            return self._send(200, {"ok": False})
-        if PASSWORD_HASH and not self._authed():
+                return self._account(con, u.path)
+            finally:
+                con.close()
+        self.user = self._current_user()
+        if not self.user:
             return self._send(401, {"error": "login"})
+        if self._owner_only(u.path) and self.user["role"] != "owner":
+            return self._send(403, {"error": "только для владельца"})
         try:
             data = self._body()
             con = db.connect()
@@ -313,18 +371,22 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"error": str(e)})
 
     def api_post(self, con, path, d):
+        uid = self.user["id"]
         if path == "/api/chat":
-            chat_id = self._ensure_chat(con, d.get("chat_id"), d.get("q", ""), "chat") if d.get("channel") == "chat" else None
+            chat_id = (self._ensure_chat(con, d.get("chat_id"), d.get("q", ""), "chat", uid)
+                       if d.get("channel") == "chat" else None)
             res = BRAIN.answer(d.get("q", ""), channel=d.get("channel", "train"), chat_id=chat_id)
             res["chat_id"] = chat_id
             return res
         if path == "/api/chats/delete":
-            con.execute("DELETE FROM conversations WHERE chat_id=?", (int(d["id"]),))
-            con.execute("DELETE FROM chats WHERE id=?", (int(d["id"]),))
-            con.commit()
+            if con.execute("SELECT 1 FROM chats WHERE id=? AND user_id=?", (int(d["id"]), uid)).fetchone():
+                con.execute("DELETE FROM conversations WHERE chat_id=?", (int(d["id"]),))
+                con.execute("DELETE FROM chats WHERE id=?", (int(d["id"]),))
+                con.commit()
             return {"ok": True}
         if path == "/api/chats/rename":
-            con.execute("UPDATE chats SET title=? WHERE id=?", ((d.get("title") or "Чат")[:80], int(d["id"])))
+            con.execute("UPDATE chats SET title=? WHERE id=? AND user_id=?",
+                        ((d.get("title") or "Чат")[:80], int(d["id"]), uid))
             con.commit()
             return {"ok": True}
         if path.startswith("/api/code/"):
@@ -381,16 +443,17 @@ class Handler(BaseHTTPRequestHandler):
         raise KeyError(path)
 
     # ---------- чаты ----------
-    def _ensure_chat(self, con, chat_id, first_msg, mode):
+    def _ensure_chat(self, con, chat_id, first_msg, mode, user_id=None):
         now = time.time()
-        if chat_id and con.execute("SELECT 1 FROM chats WHERE id=?", (int(chat_id),)).fetchone():
+        if chat_id and con.execute("SELECT 1 FROM chats WHERE id=? AND (user_id=? OR user_id IS NULL)",
+                                   (int(chat_id), user_id)).fetchone():
             con.execute("UPDATE chats SET updated_at=? WHERE id=?", (now, int(chat_id)))
             con.commit()
             return int(chat_id)
         title = (first_msg or "Новый чат").strip().replace("\n", " ")
         title = title[:42] + ("…" if len(title) > 42 else "")
-        cur = con.execute("INSERT INTO chats(title, mode, created_at, updated_at) VALUES(?,?,?,?)",
-                          (title, mode, now, now))
+        cur = con.execute("INSERT INTO chats(title, mode, user_id, created_at, updated_at) VALUES(?,?,?,?,?)",
+                          (title, mode, user_id, now, now))
         con.commit()
         return cur.lastrowid
 
