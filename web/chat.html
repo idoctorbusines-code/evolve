@@ -186,6 +186,17 @@ textarea::placeholder{color:var(--dim)}
 .toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(20px);background:var(--surface2);border:1px solid var(--line2);padding:10px 18px;border-radius:12px;font-size:14px;opacity:0;transition:.3s var(--ease);z-index:20;pointer-events:none}
 .toast.show{opacity:1;transform:translateX(-50%)}
 .icon-btn.fsz{font-size:13px;font-weight:700}
+.modelsel{background:var(--surface);border:1px solid var(--line);color:var(--text);border-radius:10px;padding:7px 10px;font:inherit;font-size:13px;cursor:pointer;outline:none}
+.modelsel:hover{border-color:var(--line2)}
+body.code .modelsel{display:none}
+.apex-steps{display:flex;flex-direction:column;gap:10px;margin:8px 0 4px}
+.astep{border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.astep.ok{border-color:#3ecf8e55;background:#3ecf8e0d}
+.astep h4{margin:0 0 2px;font-size:14px}
+.astep small{color:var(--muted);font-size:12px}
+.astep .row{display:flex;gap:8px;margin-top:8px}
+.astep input,.astep textarea{flex:1;background:#0b0d12;border:1px solid var(--line);border-radius:9px;padding:8px 10px;color:var(--text);font:inherit;font-size:13px}
+.unlocked-banner{text-align:center;padding:18px;border-radius:16px;background:linear-gradient(135deg,#7b3ff2,#c08bff);color:#fff;font-weight:700;font-size:18px;animation:pop .5s var(--ease)}
 .surprise{margin-top:14px;background:var(--surface);border:1px solid var(--line);color:var(--text);padding:9px 16px;border-radius:12px;font:inherit;font-size:14px;cursor:pointer;transition:.2s;opacity:0;animation:rise .8s 1s var(--ease) forwards}
 .surprise:hover{border-color:var(--line2);background:var(--surface2);transform:translateY(-1px)}
 .scrim{position:fixed;inset:0;background:#000a;z-index:4;display:none}
@@ -234,6 +245,7 @@ textarea::placeholder{color:var(--dim)}
       <button data-m="chat" class="on">💬 Chat</button>
       <button data-m="code">⌘ Evolve Code <span class="dev">DEV</span></button>
     </div>
+    <select id="modelSel" class="modelsel" title="Модель Evolve AI"></select>
     <div class="sp"></div>
     <div class="codebar" id="codebar" title="Права Evolve Code"><span class="dot"></span><span id="codebarText">не подтверждено</span></div>
     <button class="icon-btn fsz" id="fontMinus" title="Мельче текст">A−</button>
@@ -277,6 +289,14 @@ textarea::placeholder{color:var(--dim)}
       <button class="btn no" id="permCancel">Отмена</button>
       <button class="btn go" id="permOk">Разрешить</button>
     </div>
+  </div>
+</div>
+<div class="modal-bg" id="apexModal">
+  <div class="modal">
+    <button class="modal-x" id="apexX" title="Закрыть">✕</button>
+    <div style="display:flex;gap:12px;align-items:center;margin-bottom:6px;padding-right:28px"><div class="orb"></div><h2>Evolve Apex — разблокировка</h2></div>
+    <p>Эксклюзивная модель открывается после прохождения испытаний ScriptHome.</p>
+    <div class="apex-steps" id="apexSteps"></div>
   </div>
 </div>
 <div class="scrim" id="scrim"></div>
@@ -641,9 +661,10 @@ async function send() {
       }
     } else {
       const d = addAI();
-      const [r] = await Promise.all([api("/api/chat", {q, channel:"chat", chat_id:chatId}), sleep(650)]);
-      chatId = r.chat_id; renderChats();
-      await finishAI(d, r);
+      if (currentModel === "online") d.querySelector(".ai-body").innerHTML = '<div class="shimmer"><i></i><i></i></div><div style="color:var(--muted);font-size:13px;margin-top:6px">🔍 Ищу в интернете…</div>';
+      const [r] = await Promise.all([api("/api/chat", {q, channel:"chat", chat_id:chatId, model:currentModel, mode:"friendly"}), sleep(currentModel === "online" ? 300 : 650)]);
+      if (r.limited) { d.classList.remove("thinking"); d.querySelector(".ai-body").innerHTML = `<div class="ai-text">⏳ ${esc(r.answer)}</div>`; }
+      else { chatId = r.chat_id; renderChats(); await finishAI(d, r); loadModels(); }
     }
   } catch (e) { toast("Нет связи с сервером"); }
   busy = false; $("#send").disabled = !input.value.trim(); input.focus();
@@ -706,9 +727,44 @@ async function loadMe() {
 }
 $("#logoutBtn").onclick = async () => { await api("/api/account/logout", {}); location.href = "/login"; };
 
+/* ---------- 4 модели + Evolve Apex ---------- */
+let currentModel = "evolve1";
+const modelSel = $("#modelSel");
+async function loadModels() {
+  try {
+    const r = await api("/api/models");
+    modelSel.innerHTML = r.models.map(m => `<option value="${m.id}" ${m.locked ? "data-locked=1" : ""}>${m.name}${m.locked ? " 🔒" : ""}</option>`).join("");
+    modelSel.value = currentModel;
+  } catch (e) {}
+}
+modelSel.onchange = () => {
+  const opt = modelSel.selectedOptions[0];
+  if (opt && opt.dataset.locked) { modelSel.value = currentModel; openApex(); return; }
+  currentModel = modelSel.value; toast("Модель: " + opt.textContent);
+};
+function openApex() { $("#apexModal").classList.add("open"); renderApex(); }
+$("#apexX").onclick = () => $("#apexModal").classList.remove("open");
+$("#apexModal").addEventListener("click", e => { if (e.target === $("#apexModal")) $("#apexModal").classList.remove("open"); });
+async function renderApex() {
+  const r = await api("/api/apex/status");
+  if (r.unlocked) { $("#apexSteps").innerHTML = '<div class="unlocked-banner">⚡ APEX UNLOCKED</div>'; loadModels(); return; }
+  $("#apexSteps").innerHTML = r.steps.map(s => {
+    let body = "";
+    if (!s.done && s.id === "knowledge") body = '<div class="row"><input id="ans_k" placeholder="Сколько будет 7 × 8?"><button class="btn go" data-step="knowledge">Ответить</button></div>';
+    if (!s.done && s.id === "developer") body = '<div class="row"><textarea id="ans_d" rows="2" placeholder="Любой код, напр. def f(): return 1"></textarea><button class="btn go" data-step="developer">Отправить</button></div>';
+    if (!s.done && s.id === "founder") body = '<small>⏳ Ждёт одобрения владельца в Control Center.</small>';
+    return `<div class="astep ${s.done ? "ok" : ""}"><h4>${s.done ? "✅ " : ""}${esc(s.name)}</h4><small>${esc(s.desc)}</small>${body}</div>`;
+  }).join("");
+  $("#apexSteps").querySelectorAll("[data-step]").forEach(b => b.onclick = async () => {
+    const step = b.dataset.step, ans = step === "knowledge" ? $("#ans_k").value : $("#ans_d").value;
+    const res = await api("/api/apex/complete", {step, answer: ans});
+    if (res.ok) { toast("Испытание пройдено ✓"); renderApex(); } else toast("Пока не то, попробуй ещё");
+  });
+}
+
 if (innerWidth < 820) document.body.classList.add("collapsed");
 window.addEventListener("resize", moveSlider);
-renderWelcome(); renderChats(); moveSlider(); stats(); loadMe(); setInterval(stats, 30000);
+renderWelcome(); renderChats(); moveSlider(); stats(); loadMe(); loadModels(); setInterval(stats, 30000);
 setTimeout(moveSlider, 50);
 if (!isMobile()) input.focus();
 </script>
