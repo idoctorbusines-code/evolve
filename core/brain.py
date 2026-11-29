@@ -174,7 +174,7 @@ class Brain:
         cands.sort(key=lambda c: -c["conf"])
         return cands, q_key
 
-    def _compose(self, idx, q_key):
+    def _compose(self, idx, q_key, max_sent=3, max_chars=700):
         """Собирает ответ из самых подходящих предложений фрагмента."""
         doc = self.kn[idx]
         sents = sentences(doc["text"])
@@ -184,7 +184,7 @@ class Brain:
             st = set(tokens(s))
             score = sum(self.kn_index.weight(t) for t in q & st)
             scored.append((score, n, s))
-        best = sorted(scored, key=lambda x: (-x[0], x[1]))[:3]
+        best = sorted(scored, key=lambda x: (-x[0], x[1]))[:max_sent]
         if not best or best[0][0] == 0:
             chosen = sents[:2]
         else:
@@ -192,11 +192,99 @@ class Brain:
             chosen = [sents[n] for n in keep]
         out, total = [], 0
         for s in chosen:
-            if total + len(s) > 700 and out:
+            if total + len(s) > max_chars and out:
                 break
             out.append(s)
             total += len(s)
         return " ".join(out)
+
+    def deep_answer(self, question, model="max"):
+        """Max/Apex: собирают развёрнутый ответ из НЕСКОЛЬКИХ источников."""
+        with self.lock:
+            self._maybe_reload()
+            cands, q_key = self._candidates(question)
+            top_n = 3 if model == "apex" else 2
+            max_sent = 6 if model == "apex" else 4
+            max_chars = 1300 if model == "apex" else 850
+            kn = [c for c in cands if c["kind"] == "knowledge" and c["conf"] >= 0.4][:top_n]
+            parts, srcs = [], []
+            for c in kn:
+                comp = self._compose(c["i"], q_key, max_sent=max_sent, max_chars=max_chars)
+                title = self.kn[c["i"]]["title"]
+                if comp and title not in srcs:
+                    parts.append(comp)
+                    srcs.append(title)
+            if len(parts) < 1:
+                return None
+            tag = "Apex" if model == "apex" else "Max"
+            body = "\n\n".join(parts)
+            return f"🔮 Evolve {tag} — развёрнутый ответ из {len(parts)} источн.:\n\n{body}\n\n📚 Источники: " + " · ".join(srcs)
+
+    def simpler(self, question):
+        """«Объясни проще»: один-два самых важных предложения из лучшего источника."""
+        with self.lock:
+            self._maybe_reload()
+            cands, q_key = self._candidates(question)
+            kn = [c for c in cands if c["kind"] == "knowledge" and c["conf"] >= 0.3]
+            if kn:
+                s = self._compose(kn[0]["i"], q_key, max_sent=1, max_chars=280)
+                if s:
+                    return s
+            if cands and cands[0]["kind"] == "qa":
+                return self.qa[cands[0]["i"]]["answer"].replace("{name}", self.settings.get("bot_name", "Evolve"))
+            return None
+
+    def related(self, question, n=3):
+        """Подсказать похожие вопросы по заголовкам найденных знаний."""
+        with self.lock:
+            self._maybe_reload()
+            cands, _ = self._candidates(question)
+            out, seen = [], set()
+            for c in cands:
+                if c["kind"] != "knowledge" or c["conf"] < 0.2:
+                    continue
+                base = self.kn[c["i"]]["title"].split("(")[0].strip()
+                low = base.lower()
+                if len(base) < 3 or low in seen or low in question.lower():
+                    continue
+                seen.add(low)
+                out.append(f"Что такое {base}?")
+                if len(out) >= n:
+                    break
+            return out
+
+    def search_titles(self, query, limit=14):
+        """Поиск по базе знаний: какие темы Evolve уже знает (список заголовков)."""
+        with self.lock:
+            self._maybe_reload()
+            query = (query or "").strip()
+            if not query:
+                titles, seen = [], set()
+                for r in reversed(self.kn):
+                    if r["title"] not in seen:
+                        seen.add(r["title"])
+                        titles.append(r["title"])
+                    if len(titles) >= limit:
+                        break
+                return titles
+            out, seen = [], set()
+            for i, _ in self.kn_index.search(tokens(query), k=80):
+                t = self.kn[i]["title"]
+                if t not in seen:
+                    seen.add(t)
+                    out.append(t)
+                if len(out) >= limit:
+                    break
+            if len(out) < limit:          # запас: поиск по подстроке заголовка (напр. «солн» → «Солнце»)
+                low = query.lower()
+                for r in self.kn:
+                    t = r["title"]
+                    if t not in seen and low in (t or "").lower():
+                        seen.add(t)
+                        out.append(t)
+                        if len(out) >= limit:
+                            break
+            return out
 
     def think(self, question):
         """Ответ без записи в журнал (нужен для самопроверки)."""
@@ -250,7 +338,8 @@ class Brain:
         else:
             kind, text = res["kind"], res["answer"]
             if res["kind"] == "knowledge":
-                text += f"\n\n📚 Источник: {res['source']}"
+                deep = self.deep_answer(question, model) if model in ("max", "apex") else None
+                text = deep if deep else text + f"\n\n📚 Источник: {res['source']}"
         text = moderation.censor(text)  # модерация: цензурируем мат на всякий случай
         return self._store(question, text, conf, res["kind"], res["ref_id"], res["features"],
                            channel, chat_id, user_id, res["source"], known=kind != "unknown")

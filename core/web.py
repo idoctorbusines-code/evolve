@@ -33,20 +33,36 @@ def _get(lang, params, timeout=20, retries=3, project="wikipedia"):
             raise
 
 
-def search(query, lang="ru", limit=2):
-    data = _get(lang, {"action": "query", "list": "search", "srsearch": query, "srlimit": limit})
+def search(query, lang="ru", limit=2, project="wikipedia"):
+    data = _get(lang, {"action": "query", "list": "search", "srsearch": query, "srlimit": limit},
+                project=project)
     return [h["title"] for h in data.get("query", {}).get("search", [])]
 
 
-def article(title, lang="ru", max_chars=15000):
+def article(title, lang="ru", max_chars=15000, project="wikipedia"):
     data = _get(lang, {"action": "query", "prop": "extracts", "explaintext": 1,
-                       "redirects": 1, "titles": title})
+                       "redirects": 1, "titles": title}, project=project)
     pages = data.get("query", {}).get("pages", [])
     if not pages or "extract" not in pages[0]:
         return None
     p = pages[0]
-    url = f"https://{lang}.wikipedia.org/wiki/" + urllib.parse.quote(p["title"].replace(" ", "_"))
+    url = f"https://{lang}.{project}.org/wiki/" + urllib.parse.quote(p["title"].replace(" ", "_"))
     return {"title": p["title"], "text": (p.get("extract") or "")[:max_chars], "url": url}
+
+
+# Дополнительные бесплатные источники Викимедиа (кроме Википедии).
+EXTRA_PROJECTS = [("wikibooks", "учебник"), ("wikivoyage", "путеводитель"), ("wikiquote", "цитаты")]
+
+
+def extra_source(query, lang="ru", project="wikibooks"):
+    """Найти и взять статью из другого проекта Викимедиа по запросу."""
+    try:
+        titles = search(query, lang, 1, project=project)
+        if not titles:
+            return None
+        return article(titles[0], lang, project=project)
+    except Exception:
+        return None
 
 
 def random_titles(lang="ru", n=2):

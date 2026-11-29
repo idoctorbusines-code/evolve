@@ -87,6 +87,35 @@ def study(con, query, lang, log):
     return added
 
 
+def ingest_article(con, art, source, trust=0.9):
+    """Сохранить статью из любого источника (с фильтром мата/NSFW)."""
+    if not art or not art.get("text"):
+        return 0
+    if con.execute("SELECT 1 FROM knowledge WHERE title=? LIMIT 1", (art["title"],)).fetchone():
+        return 0
+    now = time.time()
+    rows = [(source, art["title"], c, art["url"], trust, now)
+            for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)]
+    if not rows:
+        return 0
+    con.executemany("INSERT INTO knowledge(source, title, text, url, trust, created_at) VALUES(?,?,?,?,?,?)", rows)
+    con.commit()
+    return len(rows)
+
+
+def study_extra(con, query, lang, log):
+    """Учиться НЕ только по Википедии: Wikibooks, Wikivoyage, Wikiquote."""
+    added = 0
+    for project, label in web.EXTRA_PROJECTS:
+        art = web.extra_source(query, lang, project)
+        if art:
+            n = ingest_article(con, art, project, trust=0.85)
+            if n:
+                log.append(f"📘 {label}: «{art['title']}» +{n} фрагм.")
+                added += n
+    return added
+
+
 def study_topic(con, title, lang, log):
     """Изучить статью по известному названию (учебный план/ссылка); если нет — поискать."""
     try:
@@ -206,8 +235,11 @@ def _run(brain, trigger):
             elif kind == "unknown":
                 con.execute("UPDATE unknown SET attempts=attempts+1 WHERE id=?", (rid,))
             con.commit()
+        # 2в. ДОП. ИСТОЧНИКИ (не только Википедия) — по первым темам цикла
+        for _, _, text, tlang in todo[:2]:
+            added_total += study_extra(con, text, tlang, log)
         # 2б. СЛОВАРЬ — несколько слов за цикл
-        added_total += learn_words(con, log, limit=5) or 0
+        added_total += learn_words(con, log, limit=7) or 0
         # запасной вариант: если совсем нечего было учить
         if not todo and s.get("explore_random", "1") == "1":
             try:
