@@ -10,6 +10,16 @@ CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT
 );
+CREATE TABLE IF NOT EXISTS users (               -- аккаунты ScriptHome Builds
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    username   TEXT UNIQUE,
+    salt       TEXT,
+    pw         TEXT,                              -- pbkdf2-хеш пароля
+    role       TEXT DEFAULT 'user',              -- user / owner
+    settings   TEXT,
+    created_at REAL,
+    last_seen  REAL
+);
 CREATE TABLE IF NOT EXISTS knowledge (          -- фрагменты знаний (из интернета / вручную)
     id         INTEGER PRIMARY KEY AUTOINCREMENT,
     source     TEXT NOT NULL,                    -- wikipedia / manual
@@ -149,6 +159,10 @@ def init_db():
         con.execute("ALTER TABLE topics ADD COLUMN lang TEXT DEFAULT 'ru'")
     if "prio" not in tcols:
         con.execute("ALTER TABLE topics ADD COLUMN prio INTEGER DEFAULT 5")
+    if "user_id" not in {r["name"] for r in con.execute("PRAGMA table_info(chats)")}:
+        con.execute("ALTER TABLE chats ADD COLUMN user_id INTEGER")
+    if "user_id" not in {r["name"] for r in con.execute("PRAGMA table_info(conversations)")}:
+        con.execute("ALTER TABLE conversations ADD COLUMN user_id INTEGER")
     for k, v in {**DEFAULT_SETTINGS, **CODE_SETTINGS}.items():
         con.execute("INSERT OR IGNORE INTO settings(key, value) VALUES(?, ?)", (k, v))
     con.commit()
