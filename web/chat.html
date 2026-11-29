@@ -218,6 +218,11 @@ textarea::placeholder{color:var(--dim)}
   <div class="chats" id="chats"></div>
   <div class="side-foot">
     <div class="learn"><span class="pulse"></span><span id="learnInfo">учусь…</span></div>
+    <a id="adminLink" href="/admin" target="_blank" style="display:none">🛠️ Control Center</a>
+    <div id="meRow" style="display:none;align-items:center;gap:8px;padding:6px 8px;color:var(--muted)">
+      <span id="meName" style="flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"></span>
+      <button id="logoutBtn" style="background:none;border:1px solid var(--line);color:var(--muted);border-radius:8px;padding:3px 10px;cursor:pointer;font:inherit;font-size:12px">Выйти</button>
+    </div>
   </div>
 </aside>
 
@@ -688,9 +693,22 @@ scrollEl.addEventListener("scroll", () => {
 });
 $("#scrollBtn").onclick = () => scrollDown();
 
+/* ---------- аккаунт: кто вошёл + выход ---------- */
+async function loadMe() {
+  try {
+    const r = await api("/api/me");
+    if (r.user) {
+      $("#meName").textContent = (r.user.role === "owner" ? "👑 " : "👤 ") + r.user.username;
+      $("#meRow").style.display = "flex";
+      if (r.user.role === "owner") $("#adminLink").style.display = "flex";
+    }
+  } catch (e) {}
+}
+$("#logoutBtn").onclick = async () => { await api("/api/account/logout", {}); location.href = "/login"; };
+
 if (innerWidth < 820) document.body.classList.add("collapsed");
 window.addEventListener("resize", moveSlider);
-renderWelcome(); renderChats(); moveSlider(); stats(); setInterval(stats, 30000);
+renderWelcome(); renderChats(); moveSlider(); stats(); loadMe(); setInterval(stats, 30000);
 setTimeout(moveSlider, 50);
 if (!isMobile()) input.focus();
 </script>

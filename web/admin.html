@@ -61,6 +61,7 @@
 </header>
 <nav id="tabs">
   <button data-t="overview" class="on">Обзор</button>
+  <button data-t="users">Пользователи</button>
   <button data-t="logs">Журнал обучения</button>
   <button data-t="convs">Диалоги</button>
   <button data-t="unknown">Без ответа</button>
@@ -81,6 +82,7 @@
     <div class="card"><div id="weights" class="row"></div>
       <div style="margin-top:10px"><button class="btn ghost" id="resetW">Сбросить веса</button></div></div>
   </section>
+  <section id="users" class="hidden"></section>
   <section id="logs" class="hidden"></section>
   <section id="convs" class="hidden"></section>
   <section id="unknown" class="hidden"></section>
@@ -205,7 +207,15 @@ $("#learnNow").onclick = async () => {
 };
 $("#resetW").onclick = async () => { if (confirm("Сбросить обученные веса?")) { await api("/api/reset_weights", {}); load(); } };
 
-function load() { ({overview, logs, convs, unknown, knowledge, qa, settings})[tab]().catch(e => $("#status").textContent = "🔴 нет связи"); }
+async function users() {
+  const l = await api("/api/users");
+  $("#users").innerHTML = `<p class="muted">Аккаунты платформы ScriptHome Builds. Владелец (👑) — без обычных лимитов.</p>
+    <table><tr><th>Логин</th><th>Роль</th><th>Чатов</th><th>Регистрация</th><th>Был онлайн</th></tr>` +
+    l.map(u => `<tr><td>${u.role === "owner" ? "👑 " : "👤 "}${esc(u.username)}</td>
+      <td><span class="pill">${u.role}</span></td><td class="n">${u.chats}</td>
+      <td class="n muted">${dt(u.created_at)}</td><td class="n muted">${dt(u.last_seen)}</td></tr>`).join("") + "</table>";
+}
+function load() { ({overview, users, logs, convs, unknown, knowledge, qa, settings})[tab]().catch(e => $("#status").textContent = "🔴 нет связи"); }
 load();
 setInterval(() => { if (tab === "overview" || tab === "logs") load(); }, 5000);
 </script>
