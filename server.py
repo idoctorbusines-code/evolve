@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib
 import hmac
 
-from core import accounts, agent, consent, db, learner, persist  # noqa: E402
+from core import accounts, agent, backup_usb, consent, db, learner, persist  # noqa: E402
 from core.brain import Brain  # noqa: E402
 from core.config import DATA_DIR, DB_PATH, DOMAIN, HOST, LOG_PATH, PORT, PORT2, WEB_DIR  # noqa: E402
 
@@ -39,9 +39,10 @@ def log(msg):
 persist.restore(DB_PATH)   # вернуть сохранённую память (в облаке), до загрузки мозга
 BRAIN = Brain()
 persist.start_autobackup(DB_PATH)  # фоновое сохранение памяти (в облаке)
+backup_usb.start_auto_backup()     # авто-копия на флешку (локально, Windows)
 STATE = {"learning": False, "started_at": time.time()}
 EDITABLE_SETTINGS = {"bot_name", "learn_interval_min", "internet_enabled", "wiki_lang",
-                     "min_confidence", "topics_per_cycle", "explore_random"}
+                     "min_confidence", "topics_per_cycle", "explore_random", "user_daily_limit"}
 DELETABLE = {"knowledge", "qa", "unknown", "topics", "conversations", "macros"}
 # Секрет, который знают только наши страницы: без него чужой сайт в браузере
 # не сможет отправить команды на localhost (защита Evolve Code).
@@ -88,7 +89,8 @@ _load_auth()
 PAGES = {"/": "chat.html", "/chat": "chat.html", "/admin": "admin.html", "/train": "train.html", "/login": "login.html"}
 # API, доступные любому вошедшему пользователю; остальное /api/* — только владельцу.
 USER_API = {"/api/stats", "/api/chat", "/api/chats", "/api/chat_messages",
-            "/api/chats/delete", "/api/chats/rename", "/api/feedback", "/api/me"}
+            "/api/chats/delete", "/api/chats/rename", "/api/feedback", "/api/me",
+            "/api/models", "/api/apex/status", "/api/apex/complete", "/api/status"}
 CODE_LOCK = threading.Lock()
 
 
@@ -304,6 +306,31 @@ class Handler(BaseHTTPRequestHandler):
             return db.get_settings(con)
         if path == "/api/me":
             return {"user": accounts.public_user(self.user), "owner_code_set": bool(accounts.owner_code())}
+        if path == "/api/models":
+            owner = self.user["role"] == "owner"
+            apex = owner or self._apex_ok(con, self.user["id"])
+            lim = int(db.get_setting(con, "user_daily_limit") or 150)
+            return {"models": [
+                {"id": "evolve1", "name": "Evolve 1.0", "desc": "Умный помощник: общение, знания, счёт", "locked": False},
+                {"id": "online", "name": "Evolve Online", "desc": "Ищет свежую информацию в интернете", "locked": False},
+                {"id": "max", "name": "Evolve Max", "desc": "Отвечает глубже и смелее", "locked": False},
+                {"id": "apex", "name": "Evolve Apex", "desc": "Эксклюзив — после испытаний", "locked": not apex}],
+                "apex": apex, "owner": owner, "limit": lim,
+                "used": 0 if owner else self._usage_today(con, self.user["id"])}
+        if path == "/api/apex/status":
+            f = self._user_flags(con, self.user["id"])
+            steps = f.get("apex_steps", {})
+            owner = self.user["role"] == "owner"
+            return {"unlocked": owner or bool(f.get("apex")),
+                    "steps": [
+                        {"id": "pioneer", "name": "Evolve Pioneer", "desc": "Регистрация и знакомство с платформой", "done": True},
+                        {"id": "knowledge", "name": "Knowledge Challenge", "desc": "Ответь на вопрос-испытание", "done": bool(steps.get("knowledge"))},
+                        {"id": "developer", "name": "Developer Challenge", "desc": "Пришли фрагмент кода", "done": bool(steps.get("developer"))},
+                        {"id": "founder", "name": "Founder Approval", "desc": "Одобрение владельца", "done": bool(steps.get("founder"))}]}
+        if path == "/api/status":
+            return {"ok": True, "learning": STATE["learning"], "uptime": time.time() - STATE["started_at"],
+                    "knowledge": con.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0],
+                    "users": con.execute("SELECT COUNT(*) FROM users").fetchone()[0]}
         if path == "/api/users":   # только владелец (гейт в do_GET)
             return rows(con, "SELECT id, username, role, created_at, last_seen, "
                              "(SELECT COUNT(*) FROM chats WHERE chats.user_id=users.id) chats FROM users ORDER BY id")
@@ -336,6 +363,17 @@ class Handler(BaseHTTPRequestHandler):
             return rows(con, "SELECT * FROM code_log ORDER BY id DESC LIMIT ?", (limit,))
         if path == "/api/macros":
             return rows(con, "SELECT * FROM macros ORDER BY id DESC")
+        if path == "/api/storage":   # владелец: состояние хранилища и флешек
+            return backup_usb.status()
+        if path == "/api/diag":      # владелец: самодиагностика
+            import shutil as _sh
+            total, used, free = _sh.disk_usage(DATA_DIR)
+            return {"db_ok": os.path.exists(os.path.join(DATA_DIR, "brain.db")),
+                    "db_size": os.path.getsize(os.path.join(DATA_DIR, "brain.db")),
+                    "disk_free_gb": round(free / 1024**3, 1), "disk_total_gb": round(total / 1024**3, 1),
+                    "learning": STATE["learning"], "knowledge": con.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0],
+                    "users": con.execute("SELECT COUNT(*) FROM users").fetchone()[0],
+                    "usb": backup_usb.removable_drives()}
         raise KeyError(path)
 
     def do_POST(self):
@@ -373,11 +411,37 @@ class Handler(BaseHTTPRequestHandler):
     def api_post(self, con, path, d):
         uid = self.user["id"]
         if path == "/api/chat":
-            chat_id = (self._ensure_chat(con, d.get("chat_id"), d.get("q", ""), "chat", uid)
-                       if d.get("channel") == "chat" else None)
-            res = BRAIN.answer(d.get("q", ""), channel=d.get("channel", "train"), chat_id=chat_id)
-            res["chat_id"] = chat_id
-            return res
+            return self._chat(con, d)
+        if path == "/api/apex/complete":
+            step, ans = d.get("step"), (d.get("answer") or "").strip()
+            f = self._user_flags(con, uid)
+            steps = f.setdefault("apex_steps", {})
+            ok = False
+            if step == "knowledge":
+                ok = ans.replace(" ", "").lower() in ("56", "пятьдесятшесть")
+            elif step == "developer":
+                ok = len(ans) >= 15 and any(c in ans for c in "(){}=;:")
+            if ok:
+                steps[step] = True
+                if all(steps.get(s) for s in ("knowledge", "developer", "founder")):
+                    f["apex"] = True
+                self._save_flags(con, uid, f)
+            return {"ok": ok, "unlocked": bool(f.get("apex"))}
+        if path == "/api/apex/grant":   # владелец одобряет (Founder Approval) — гейт owner-only
+            tu = int(d["user_id"])
+            f = self._user_flags(con, tu)
+            f.setdefault("apex_steps", {})["founder"] = True
+            if all(f["apex_steps"].get(s) for s in ("knowledge", "developer", "founder")):
+                f["apex"] = True
+            self._save_flags(con, tu, f)
+            return {"ok": True, "unlocked": bool(f.get("apex"))}
+        if path == "/api/storage/backup":   # владелец: копия на флешку
+            return backup_usb.backup(d.get("drive") or None)
+        if path == "/api/storage/restore":  # владелец: восстановить с флешки
+            r = backup_usb.restore(d.get("drive"))
+            if r.get("ok"):
+                BRAIN.reload()   # подхватить восстановленную базу
+            return r
         if path == "/api/chats/delete":
             if con.execute("SELECT 1 FROM chats WHERE id=? AND user_id=?", (int(d["id"]), uid)).fetchone():
                 con.execute("DELETE FROM conversations WHERE chat_id=?", (int(d["id"]),))
@@ -443,6 +507,58 @@ class Handler(BaseHTTPRequestHandler):
         raise KeyError(path)
 
     # ---------- чаты ----------
+    # ---------- модели, лимиты, Apex ----------
+    def _apex_ok(self, con, uid):
+        row = con.execute("SELECT settings FROM users WHERE id=?", (uid,)).fetchone()
+        try:
+            return bool(json.loads(row["settings"] or "{}").get("apex"))
+        except Exception:
+            return False
+
+    def _user_flags(self, con, uid):
+        row = con.execute("SELECT settings FROM users WHERE id=?", (uid,)).fetchone()
+        try:
+            return json.loads(row["settings"] or "{}")
+        except Exception:
+            return {}
+
+    def _save_flags(self, con, uid, flags):
+        con.execute("UPDATE users SET settings=? WHERE id=?", (json.dumps(flags), uid))
+        con.commit()
+
+    def _usage_today(self, con, uid):
+        return con.execute("SELECT COUNT(*) FROM conversations WHERE user_id=? AND created_at>?",
+                           (uid, time.time() - 86400)).fetchone()[0]
+
+    def _chat(self, con, d):
+        uid, owner = self.user["id"], self.user["role"] == "owner"
+        model = d.get("model", "evolve1")
+        mode = d.get("mode", "friendly")
+        if not owner:                                    # лимит обычных пользователей
+            lim = int(db.get_setting(con, "user_daily_limit") or 150)
+            if self._usage_today(con, uid) >= lim:
+                return {"id": None, "limited": True, "confidence": 1,
+                        "answer": f"На сегодня достигнут лимит запросов ({lim}). Он сбросится через сутки, "
+                                  "или попроси владельца поднять его в Control Center."}
+        if model == "apex" and not owner and not self._apex_ok(con, uid):
+            model = "max"                                # Apex не разблокирован → используем Max
+        q = d.get("q", "")
+        channel = d.get("channel", "chat")
+        chat_id = self._ensure_chat(con, d.get("chat_id"), q, "chat", uid) if channel == "chat" else None
+        searched = False
+        if model == "online":                            # «живой» поиск в интернете под запрос
+            try:
+                learner.study(con, q, db.get_setting(con, "wiki_lang") or "ru", [])
+                BRAIN.reload()
+                searched = True
+            except Exception:
+                pass
+        res = BRAIN.answer(q, channel=channel, chat_id=chat_id, user_id=uid, model=model, mode=mode)
+        res["chat_id"] = chat_id
+        res["searched"] = searched
+        res["model"] = model
+        return res
+
     def _ensure_chat(self, con, chat_id, first_msg, mode, user_id=None):
         now = time.time()
         if chat_id and con.execute("SELECT 1 FROM chats WHERE id=? AND (user_id=? OR user_id IS NULL)",
