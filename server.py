@@ -22,7 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hashlib
 import hmac
 
-from core import accounts, agent, backup_usb, consent, db, learner, persist, vision  # noqa: E402
+from core import accounts, agent, backup_usb, consent, db, learner, persist, screen, vision  # noqa: E402
 from core.brain import Brain  # noqa: E402
 from core.config import DATA_DIR, DB_PATH, DOMAIN, HOST, LOG_PATH, PORT, PORT2, WEB_DIR  # noqa: E402
 
@@ -244,6 +244,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._page("chat.html")       # не владелец → в чат
             if self._owner_only(u.path) and self.user["role"] != "owner":
                 return self._send(403, {"error": "только для владельца"})
+        if u.path == "/api/screen":        # живой экран — только владелец и только локально
+            if not self._is_local_host():
+                return self._send(403, {"error": "живой экран доступен только на этом компьютере"})
+            png = screen.capture_png()
+            if not png:
+                return self._send(503, {"error": "экран недоступен"})
+            return self._send(200, png, "image/png")
         try:
             if u.path in PAGES:
                 return self._page(PAGES[u.path])
@@ -315,7 +322,8 @@ class Handler(BaseHTTPRequestHandler):
                 {"id": "evolve1", "name": "Evolve 1.0", "desc": "Умный помощник: общение, знания, счёт", "locked": False},
                 {"id": "online", "name": "Evolve Online", "desc": "Ищет свежую информацию в интернете", "locked": False},
                 {"id": "max", "name": "Evolve Max", "desc": "Отвечает глубже и смелее", "locked": False},
-                {"id": "apex", "name": "Evolve Apex", "desc": "Эксклюзив — после испытаний", "locked": not apex}],
+                {"id": "apex", "name": "Evolve Apex", "desc": "Эксклюзив — после испытаний", "locked": not apex},
+                {"id": "astra", "name": "Evolve Astra", "desc": "Личная модель владельца — максимум глубины", "locked": not owner, "special": True}],
                 "apex": apex, "owner": owner, "limit": lim,
                 "used": 0 if owner else self._usage_today(con, self.user["id"])}
         if path == "/api/related":        # похожие вопросы (новая фича)
@@ -364,6 +372,32 @@ class Handler(BaseHTTPRequestHandler):
                     "perms": [p for p in (s.get("code_perms") or "").split(",") if p],
                     "perm_list": agent.PERMS, "workspace": agent.workspace(con),
                     "cwd": s.get("code_cwd") or agent.workspace(con), "help": agent.HELP}
+        if path == "/api/panel":     # центр управления: задачи + статус (владелец)
+            cnt = lambda sql: con.execute(sql).fetchone()[0]  # noqa: E731
+            last = con.execute("SELECT question, answer, created_at FROM conversations "
+                               "WHERE channel='code' ORDER BY id DESC LIMIT 1").fetchone()
+            plan = None
+            if last:
+                try:
+                    p = json.loads(last["answer"])
+                    plan = {"text": last["question"], "when": last["created_at"],
+                            "actions": [{"title": a.get("title") or a.get("desc") or a.get("type"),
+                                         "status": a.get("status")} for a in p.get("actions", [])]}
+                except Exception:
+                    plan = None
+            s = db.get_settings(con)
+            return {
+                "learning": STATE["learning"],
+                "knowledge": cnt("SELECT COUNT(*) FROM knowledge"),
+                "articles": cnt("SELECT COUNT(DISTINCT title) FROM knowledge"),
+                "topics_queued": cnt("SELECT COUNT(*) FROM topics WHERE status='queued'"),
+                "unknown_open": cnt("SELECT COUNT(*) FROM unknown WHERE resolved=0"),
+                "words_queued": cnt("SELECT COUNT(*) FROM words WHERE status='queued'"),
+                "next_run_at": next_run_at(con), "now": time.time(),
+                "code_available": consent.available(), "code_enabled": s.get("code_enabled") == "1",
+                "screen_available": screen.available(), "screen_local": self._is_local_host(),
+                "plan": plan,
+            }
         if path == "/api/code/log":
             return rows(con, "SELECT * FROM code_log ORDER BY id DESC LIMIT ?", (limit,))
         if path == "/api/macros":
@@ -578,6 +612,8 @@ class Handler(BaseHTTPRequestHandler):
                 return {"id": None, "limited": True, "confidence": 1,
                         "answer": f"На сегодня достигнут лимит запросов ({lim}). Он сбросится через сутки, "
                                   "или попроси владельца поднять его в Control Center."}
+        if model == "astra" and not owner:
+            model = "max"                                # Astra — только для владельца
         if model == "apex" and not owner and not self._apex_ok(con, uid):
             model = "max"                                # Apex не разблокирован → используем Max
         q = d.get("q", "")
