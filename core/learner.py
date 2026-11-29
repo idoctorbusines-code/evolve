@@ -13,7 +13,7 @@ import re
 import threading
 import time
 
-from . import db, web
+from . import db, moderation, web
 from .text import clean, keywords, sentences
 
 _cycle_lock = threading.Lock()
@@ -47,7 +47,10 @@ def ingest_title(con, title, lang, trust=1.0):
     if con.execute("SELECT 1 FROM knowledge WHERE title=? LIMIT 1", (art["title"],)).fetchone():
         return 0
     now = time.time()
-    rows = [("wikipedia", art["title"], c, art["url"], trust, now) for c in chunk_article(art["text"])]
+    rows = [("wikipedia", art["title"], c, art["url"], trust, now)
+            for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)]  # фильтр мата/NSFW
+    if not rows:
+        return 0
     con.executemany("INSERT INTO knowledge(source, title, text, url, trust, created_at) VALUES(?,?,?,?,?,?)", rows)
     con.commit()
     return len(rows)
@@ -122,7 +125,8 @@ def learn_words(con, log, limit=5):
             return added  # вероятно нет сети — остановимся, слова останутся в очереди
         if art and art["text"]:
             now = time.time()
-            chunks = chunk_article(art["text"]) or [art["text"][:500]]
+            chunks = [c for c in (chunk_article(art["text"]) or [art["text"][:500]])
+                      if moderation.ok_to_learn(c)]  # словарь тоже чистим
             con.executemany(
                 "INSERT INTO knowledge(source, title, text, url, trust, created_at) "
                 "VALUES('wiktionary', ?, ?, ?, 1.0, ?)",

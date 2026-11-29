@@ -19,7 +19,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from . import db, instant
+from . import db, instant, moderation
 from .text import sentences, tokens
 
 FEATURES = ["coverage", "strength", "is_qa", "trust", "feedback", "title", "intro"]
@@ -222,6 +222,9 @@ class Brain:
         question = (question or "").strip()
         if not question:
             return {"id": None, "answer": "Напиши вопрос 🙂", "confidence": 0, "source": None}
+        if moderation.is_nsfw(question):   # модерация: не отвечаем на явные NSFW-запросы
+            return {"id": None, "answer": "Извини, на такие темы я не отвечаю. Спроси что-нибудь другое 🙂",
+                    "confidence": 1.0, "source": None, "known": True}
         fast = instant.answer(question)  # калькулятор / время / система — точный мгновенный ответ
         if fast:
             text, src = fast
@@ -247,6 +250,7 @@ class Brain:
             kind, text = res["kind"], res["answer"]
             if res["kind"] == "knowledge":
                 text += f"\n\n📚 Источник: {res['source']}"
+        text = moderation.censor(text)  # модерация: цензурируем мат на всякий случай
         with self.lock:
             cur = self.con.execute(
                 "INSERT INTO conversations(question, answer, confidence, kind, ref_id, features, channel, chat_id,"
