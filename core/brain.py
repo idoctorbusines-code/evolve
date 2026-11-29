@@ -19,7 +19,7 @@ import threading
 import time
 from collections import Counter, defaultdict
 
-from . import db, instant, moderation
+from . import conversation, db, instant, moderation
 from .text import sentences, tokens
 
 FEATURES = ["coverage", "strength", "is_qa", "trust", "feedback", "title", "intro"]
@@ -218,24 +218,25 @@ class Brain:
             return {"answer": text, "confidence": best["conf"], "kind": best["kind"], "ref_id": ref,
                     "features": best["f"], "source": source, "min_conf": min_conf}
 
-    def answer(self, question, channel="chat", chat_id=None):
+    def answer(self, question, channel="chat", chat_id=None, user_id=None, model="evolve1", mode="friendly"):
         question = (question or "").strip()
         if not question:
             return {"id": None, "answer": "Напиши вопрос 🙂", "confidence": 0, "source": None}
         if moderation.is_nsfw(question):   # модерация: не отвечаем на явные NSFW-запросы
             return {"id": None, "answer": "Извини, на такие темы я не отвечаю. Спроси что-нибудь другое 🙂",
                     "confidence": 1.0, "source": None, "known": True}
+        name = self.settings.get("bot_name", "Evolve")
+        conv = conversation.reply(question, mode, name)  # естественное общение
+        if conv:
+            return self._store(question, conv, 1.0, "chat", None, None, channel, chat_id, user_id, None)
         fast = instant.answer(question)  # калькулятор / время / система — точный мгновенный ответ
         if fast:
             text, src = fast
-            with self.lock:
-                cur = self.con.execute(
-                    "INSERT INTO conversations(question, answer, confidence, kind, channel, chat_id, reviewed, "
-                    "created_at) VALUES(?,?,1,'instant',?,?,1,?)", (question, text, channel, chat_id, time.time()))
-                self.con.commit()
-            return {"id": cur.lastrowid, "answer": text, "confidence": 1.0, "source": src, "known": True}
+            return self._store(question, text, 1.0, "instant", None, None, channel, chat_id, user_id, src)
         res = self.think(question)
         conf, min_conf = res["confidence"], res["min_conf"]
+        if model in ("max", "apex"):     # продвинутые модели отвечают смелее
+            min_conf = max(0.2, min_conf - 0.1)
         if res["answer"] is None or conf < min_conf:
             kind = "unknown"
             if (res["answer"] and res["kind"] == "knowledge" and conf >= min_conf * 0.6
@@ -251,18 +252,20 @@ class Brain:
             if res["kind"] == "knowledge":
                 text += f"\n\n📚 Источник: {res['source']}"
         text = moderation.censor(text)  # модерация: цензурируем мат на всякий случай
+        return self._store(question, text, conf, res["kind"], res["ref_id"], res["features"],
+                           channel, chat_id, user_id, res["source"], known=kind != "unknown")
+
+    def _store(self, question, text, conf, kind, ref_id, features, channel, chat_id, user_id, source, known=True):
         with self.lock:
             cur = self.con.execute(
                 "INSERT INTO conversations(question, answer, confidence, kind, ref_id, features, channel, chat_id,"
-                " created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                (question, text, conf, res["kind"], res["ref_id"],
-                 json.dumps(res["features"]) if res["features"] else None, channel, chat_id, time.time()),
-            )
-            if res["kind"] == "knowledge" and res["ref_id"]:
-                self.con.execute("UPDATE knowledge SET uses=uses+1 WHERE id=?", (res["ref_id"],))
+                " user_id, reviewed, created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                (question, text, conf, kind, ref_id, json.dumps(features) if features else None,
+                 channel, chat_id, user_id, 1 if kind in ("chat", "instant") else 0, time.time()))
+            if kind == "knowledge" and ref_id:
+                self.con.execute("UPDATE knowledge SET uses=uses+1 WHERE id=?", (ref_id,))
             self.con.commit()
-        return {"id": cur.lastrowid, "answer": text, "confidence": round(conf, 3),
-                "source": res["source"], "known": kind != "unknown"}
+        return {"id": cur.lastrowid, "answer": text, "confidence": round(conf, 3), "source": source, "known": known}
 
     def _remember_unknown(self, question):
         with self.lock:
