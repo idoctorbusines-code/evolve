@@ -121,6 +121,13 @@ body.code .hello .g{background-image:linear-gradient(90deg,#2fd6a0,var(--g1),var
 .meta button:hover{background:var(--surface);color:var(--text)}
 .meta button.on{color:var(--g1);background:var(--surface)}
 .chip{font-size:12px;color:var(--muted);border:1px solid var(--line);border-radius:99px;padding:2px 10px;display:inline-flex;gap:6px;align-items:center}
+.related{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.related-t{font-size:12px;color:var(--muted)}
+.rchip{font-size:13px;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:5px 12px;cursor:pointer;transition:.15s;text-align:left}
+.rchip:hover{border-color:var(--line2);background:var(--surface2);transform:translateY(-1px)}
+.fav{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+.fav-q{font-size:13px;color:var(--muted);margin-bottom:4px}
+.fav-a{font-size:14px;margin-bottom:8px}
 .conf{width:34px;height:4px;border-radius:4px;background:var(--line);overflow:hidden;display:inline-block}
 .conf i{display:block;height:100%;background:var(--grad)}
 
@@ -215,7 +222,7 @@ body.code .modelsel{display:none}
   .composer-wrap{padding:0 12px 14px}
   .bubble{max-width:88%}
   .msg{margin:16px 0}
-  #copyChat,#ttsBtn{display:none}
+  #copyChat,#ttsBtn,#knowBtn{display:none}
   .fab{bottom:110px;right:14px}
 }
 </style>
@@ -250,8 +257,11 @@ body.code .modelsel{display:none}
     <div class="codebar" id="codebar" title="Права Evolve Code"><span class="dot"></span><span id="codebarText">не подтверждено</span></div>
     <button class="icon-btn fsz" id="fontMinus" title="Мельче текст">A−</button>
     <button class="icon-btn fsz" id="fontPlus" title="Крупнее текст">A+</button>
+    <button class="icon-btn" id="knowBtn" title="Что знает Evolve? Поиск по базе знаний">🔎</button>
+    <button class="icon-btn" id="savedBtn" title="Избранные ответы">⭐</button>
     <button class="icon-btn" id="copyChat" title="Копировать весь чат">📋</button>
     <button class="icon-btn" id="ttsBtn" title="Озвучивать ответы голосом">🔊</button>
+    <button class="icon-btn" id="voiceChatBtn" title="Голосовой чат (без рук): говори — отвечу голосом">📞</button>
     <button class="icon-btn" id="permBtn" title="Права Evolve Code" style="display:none">🛡️</button>
   </header>
 
@@ -261,6 +271,10 @@ body.code .modelsel{display:none}
     <div class="composer">
       <div class="composer-in">
         <textarea id="input" rows="1" placeholder="Спроси Evolve…"></textarea>
+        <input type="file" id="imgFile" accept="image/*" style="display:none">
+        <input type="file" id="docFile" accept=".txt,.md,.csv,text/plain" style="display:none">
+        <button class="mic" id="docBtn" title="Учиться по файлу .txt / .md">📄</button>
+        <button class="mic" id="imgBtn" title="Учиться по фото: читаю текст с картинки">📷</button>
         <button class="mic" id="micBtn" title="Голосовой ввод">🎤</button>
         <button class="send" id="send" disabled>↑</button>
       </div>
@@ -469,16 +483,26 @@ async function finishAI(d, r, anim = true) {
   const meta = document.createElement("div"); meta.className = "meta";
   meta.innerHTML = `<button title="Копировать" data-a="copy">⧉</button>
     ${r.id ? `<button title="Хороший ответ" data-a="1" class="${r.rating > 0 ? "on" : ""}">👍</button><button title="Плохой ответ" data-a="-1" class="${r.rating < 0 ? "on" : ""}">👎</button>` : ""}
+    ${r.q && src ? `<button title="Объяснить проще" data-a="tldr">💡 проще</button>` : ""}
+    <button title="В избранное" data-a="save">⭐</button>
     ${src ? `<span class="chip">📚 ${esc(src)}</span>` : ""}
     <span class="chip" title="Уверенность"><span class="conf"><i style="width:${Math.round(conf*100)}%"></i></span>${Math.round(conf*100)}%</span>`;
   if (!anim) meta.style.animation = "none", meta.style.opacity = 1;
   body.append(meta);
   if (anim) speak(r.answer);  // озвучить, если включён 🔊
   meta.querySelectorAll("button").forEach(b => b.onclick = async () => {
-    if (b.dataset.a === "copy") { navigator.clipboard.writeText(r.answer.replace(/\n*📚 Источник:.*$/m, "")); toast("Скопировано"); return; }
-    await api("/api/feedback", {id:r.id, rating:+b.dataset.a});
+    const a = b.dataset.a;
+    if (a === "copy") { navigator.clipboard.writeText(r.answer.replace(/\n*📚 Источник:.*$/m, "")); toast("Скопировано"); return; }
+    if (a === "save") { saveFav(r.q || "", r.answer); b.classList.add("on"); toast("Добавлено в избранное ⭐"); return; }
+    if (a === "tldr") {
+      b.disabled = true; b.textContent = "…";
+      try { const rr = await api("/api/simpler", {q: r.q}); const m2 = addAI(); await finishAI(m2, {answer: "💡 Короче говоря: " + rr.answer, confidence: 1}, false); }
+      catch (e) { toast("Не вышло"); }
+      b.disabled = false; b.textContent = "💡 проще"; return;
+    }
+    await api("/api/feedback", {id:r.id, rating:+a});
     meta.querySelectorAll("[data-a='1'],[data-a='-1']").forEach(x => x.classList.toggle("on", x === b));
-    toast(+b.dataset.a > 0 ? "Спасибо! Запомнил 🧠" : "Понял, переучу эту тему");
+    toast(+a > 0 ? "Спасибо! Запомнил 🧠" : "Понял, переучу эту тему");
   });
   scrollDown();
 }
@@ -607,11 +631,12 @@ function speak(text) {
   speechSynthesis.cancel();
   const clean = String(text).replace(/\n*📚 Источник:.*$/m, "").replace(/[*_`#>•]/g, "")
     .replace(/[\u{1F000}-\u{1FFFF}←-⇿⌀-➿⬀-⯿]/gu, "").trim();
-  if (!clean) return;
+  if (!clean) { if (voiceChat) setTimeout(startListen, 300); return; }
   const u = new SpeechSynthesisUtterance(clean.slice(0, 650));
   const ru = speechSynthesis.getVoices().find(v => /ru/i.test(v.lang));
   if (ru) { u.voice = ru; u.lang = ru.lang; } else u.lang = "ru-RU";
   u.rate = 1.03;
+  u.onend = () => { if (voiceChat) setTimeout(startListen, 350); };  // голосовой чат: снова слушаем
   speechSynthesis.speak(u);
 }
 $("#ttsBtn").onclick = () => {
@@ -628,7 +653,7 @@ function initRecog() {
   if (!SR) return null;
   const r = new SR(); r.lang = "ru-RU"; r.interimResults = true; r.continuous = false;
   r.onresult = e => { let t = ""; for (const res of e.results) t += res[0].transcript; input.value = t; autosize(); $("#send").disabled = !t.trim() || busy; };
-  r.onend = () => { $("#micBtn").classList.remove("rec"); if (input.value.trim()) send(); };
+  r.onend = () => { $("#micBtn").classList.remove("rec"); if (input.value.trim()) send(); else if (voiceChat) setTimeout(startListen, 400); };
   r.onerror = ev => { $("#micBtn").classList.remove("rec"); if (ev.error === "not-allowed") toast("Разреши доступ к микрофону"); };
   return r;
 }
@@ -639,6 +664,127 @@ $("#micBtn").onclick = () => {
   if (b.classList.contains("rec")) { recog.stop(); return; }
   try { recog.start(); b.classList.add("rec"); toast("Говори…"); } catch (e) { b.classList.remove("rec"); }
 };
+
+/* ---------- голосовой чат (без рук): слушаю → отвечаю голосом → снова слушаю ---------- */
+let voiceChat = false;
+function startListen() {
+  if (!voiceChat || busy) return;
+  if (!recog) recog = initRecog();
+  if (!recog) return;
+  const b = $("#micBtn");
+  if (b.classList.contains("rec")) return;
+  try { recog.start(); b.classList.add("rec"); } catch (e) {}
+}
+$("#voiceChatBtn").onclick = () => {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || !window.speechSynthesis) { toast("Голосовой чат тут не поддерживается"); return; }
+  voiceChat = !voiceChat;
+  $("#voiceChatBtn").classList.toggle("on", voiceChat);
+  if (voiceChat) {
+    ttsOn = true; $("#ttsBtn").classList.add("on");
+    toast("Голосовой чат включён 📞 Говори — отвечу голосом");
+    startListen();
+  } else {
+    speechSynthesis.cancel();
+    if (recog) { try { recog.stop(); } catch (e) {} }
+    toast("Голосовой чат выключен");
+  }
+};
+
+/* ---------- обучение по фото (OCR) ---------- */
+$("#imgBtn").onclick = () => $("#imgFile").click();
+$("#imgFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || busy) return;
+  if (f.size > 6 * 1024 * 1024) { toast("Картинка слишком большая (макс 6 МБ)"); return; }
+  busy = true; $("#send").disabled = true;
+  const dataUrl = await new Promise(res => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.readAsDataURL(f); });
+  addUser("📷 " + f.name);
+  const d = addAI();
+  d.querySelector(".ai-body").innerHTML = '<div class="shimmer"><i></i><i></i></div><div style="color:var(--muted);font-size:13px;margin-top:6px">📷 Читаю текст с картинки…</div>';
+  try {
+    const r = await api("/api/learn_image", {image: dataUrl, name: f.name});
+    d.classList.remove("thinking");
+    await finishAI(d, {answer: r.answer || "Готово.", confidence: 1}, false);
+    stats();
+  } catch (err) { d.remove(); toast("Не удалось отправить картинку"); }
+  busy = false; $("#send").disabled = !input.value.trim();
+};
+
+/* ---------- похожие вопросы (новая фича) ---------- */
+async function showRelated(d, q) {
+  try {
+    const r = await api("/api/related?q=" + encodeURIComponent(q));
+    if (!r.related || !r.related.length) return;
+    const wrap = document.createElement("div"); wrap.className = "related";
+    wrap.innerHTML = `<span class="related-t">Спросить дальше:</span>`;
+    r.related.forEach(q2 => {
+      const b = document.createElement("button"); b.className = "rchip"; b.textContent = q2;
+      b.onclick = () => { if (busy) return; input.value = q2; autosize(); send(); };
+      wrap.append(b);
+    });
+    d.querySelector(".ai-body").append(wrap); scrollDown();
+  } catch (e) {}
+}
+
+/* ---------- избранные ответы (новая фича) ---------- */
+function getFavs() { try { return JSON.parse(localStorage.getItem("favs") || "[]"); } catch (e) { return []; } }
+function saveFav(q, a) {
+  const favs = getFavs();
+  favs.unshift({q, a: a.replace(/\n*📚 Источник:.*$/m, "").trim(), t: Date.now()});
+  localStorage.setItem("favs", JSON.stringify(favs.slice(0, 100)));
+}
+$("#savedBtn").onclick = () => {
+  const favs = getFavs();
+  if (!favs.length) { toast("Избранное пусто. Жми ⭐ под ответом"); return; }
+  const d = addAI(); d.classList.remove("thinking");
+  const items = favs.map((f, i) =>
+    `<div class="fav"><div class="fav-q">${esc(f.q || "Ответ Evolve")}</div><div class="fav-a">${fmt(f.a)}</div>
+     <button class="rchip" data-del="${i}">✕ убрать</button></div>`).join("");
+  d.querySelector(".ai-body").innerHTML = `<div class="ai-text"><b>⭐ Избранное (${favs.length}):</b></div>${items}`;
+  d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
+    const arr = getFavs(); arr.splice(+b.dataset.del, 1); localStorage.setItem("favs", JSON.stringify(arr));
+    b.closest(".fav").remove(); toast("Убрано");
+  });
+  scrollDown();
+};
+
+/* ---------- обучение по файлу .txt/.md (новая фича) ---------- */
+$("#docBtn").onclick = () => $("#docFile").click();
+$("#docFile").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f || busy) return;
+  if (f.size > 2 * 1024 * 1024) { toast("Файл большой (макс 2 МБ текста)"); return; }
+  busy = true;
+  const text = await f.text();
+  addUser("📄 " + f.name);
+  const d = addAI();
+  try { const r = await api("/api/learn_file", {text, name: f.name}); d.classList.remove("thinking"); await finishAI(d, {answer: r.answer, confidence: 1}, false); stats(); }
+  catch (err) { d.remove(); toast("Не удалось прочитать файл"); }
+  busy = false;
+};
+
+/* ---------- поиск по знаниям: «что ты знаешь?» (новая фича) ---------- */
+$("#knowBtn").onclick = async () => {
+  const q = prompt("Что ищем в знаниях Evolve? (пусто — последнее выученное)");
+  if (q === null) return;
+  const d = addAI();
+  try {
+    const r = await api("/api/know_search?q=" + encodeURIComponent(q.trim()));
+    d.classList.remove("thinking");
+    if (!r.titles || !r.titles.length) { d.querySelector(".ai-body").innerHTML = `<div class="ai-text">По «${esc(q)}» я пока ничего не выучил. Научи меня или дай поучиться 🙂</div>`; return; }
+    const chips = r.titles.map(t => `<button class="rchip" data-t="${esc(t)}">${esc(t)}</button>`).join("");
+    d.querySelector(".ai-body").innerHTML = `<div class="ai-text"><b>🔎 Я знаю про (${r.titles.length}):</b></div><div class="related">${chips}</div>`;
+    d.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { if (busy) return; input.value = "Что такое " + b.dataset.t + "?"; autosize(); send(); });
+    scrollDown();
+  } catch (e) { d.remove(); toast("Не вышло"); }
+};
+
+/* ---------- горячие клавиши (новая фича) ---------- */
+addEventListener("keydown", e => {
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); $("#newChat").click(); input.focus(); }
+  if (e.key === "Escape") { if (voiceChat) $("#voiceChatBtn").click(); document.querySelectorAll(".modal-bg.open").forEach(m => m.classList.remove("open")); }
+});
 
 /* ---------- send ---------- */
 async function send() {
@@ -664,7 +810,7 @@ async function send() {
       if (currentModel === "online") d.querySelector(".ai-body").innerHTML = '<div class="shimmer"><i></i><i></i></div><div style="color:var(--muted);font-size:13px;margin-top:6px">🔍 Ищу в интернете…</div>';
       const [r] = await Promise.all([api("/api/chat", {q, channel:"chat", chat_id:chatId, model:currentModel, mode:"friendly"}), sleep(currentModel === "online" ? 300 : 650)]);
       if (r.limited) { d.classList.remove("thinking"); d.querySelector(".ai-body").innerHTML = `<div class="ai-text">⏳ ${esc(r.answer)}</div>`; }
-      else { chatId = r.chat_id; renderChats(); await finishAI(d, r); loadModels(); }
+      else { chatId = r.chat_id; renderChats(); r.q = q; await finishAI(d, r); loadModels(); if (r.known !== false) showRelated(d, q); }
     }
   } catch (e) { toast("Нет связи с сервером"); }
   busy = false; $("#send").disabled = !input.value.trim(); input.focus();
