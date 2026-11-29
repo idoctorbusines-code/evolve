@@ -199,14 +199,15 @@ class Brain:
         return " ".join(out)
 
     def deep_answer(self, question, model="max"):
-        """Max/Apex: собирают развёрнутый ответ из НЕСКОЛЬКИХ источников."""
+        """Max/Apex/Astra: собирают развёрнутый ответ из НЕСКОЛЬКИХ источников."""
         with self.lock:
             self._maybe_reload()
             cands, q_key = self._candidates(question)
-            top_n = 3 if model == "apex" else 2
-            max_sent = 6 if model == "apex" else 4
-            max_chars = 1300 if model == "apex" else 850
-            kn = [c for c in cands if c["kind"] == "knowledge" and c["conf"] >= 0.4][:top_n]
+            top_n = {"astra": 4, "apex": 3}.get(model, 2)
+            max_sent = {"astra": 8, "apex": 6}.get(model, 4)
+            max_chars = {"astra": 1800, "apex": 1300}.get(model, 850)
+            min_c = 0.3 if model == "astra" else 0.4   # Astra смелее берёт источники
+            kn = [c for c in cands if c["kind"] == "knowledge" and c["conf"] >= min_c][:top_n]
             parts, srcs = [], []
             for c in kn:
                 comp = self._compose(c["i"], q_key, max_sent=max_sent, max_chars=max_chars)
@@ -216,9 +217,10 @@ class Brain:
                     srcs.append(title)
             if len(parts) < 1:
                 return None
-            tag = "Apex" if model == "apex" else "Max"
+            tag = {"astra": "Astra", "apex": "Apex"}.get(model, "Max")
+            icon = {"astra": "🌌", "apex": "🔮"}.get(model, "🔮")
             body = "\n\n".join(parts)
-            return f"🔮 Evolve {tag} — развёрнутый ответ из {len(parts)} источн.:\n\n{body}\n\n📚 Источники: " + " · ".join(srcs)
+            return f"{icon} Evolve {tag} — развёрнутый ответ из {len(parts)} источн.:\n\n{body}\n\n📚 Источники: " + " · ".join(srcs)
 
     def simpler(self, question):
         """«Объясни проще»: один-два самых важных предложения из лучшего источника."""
@@ -323,8 +325,9 @@ class Brain:
             return self._store(question, text, 1.0, "instant", None, None, channel, chat_id, user_id, src)
         res = self.think(question)
         conf, min_conf = res["confidence"], res["min_conf"]
-        if model in ("max", "apex"):     # продвинутые модели отвечают смелее
-            min_conf = max(0.2, min_conf - 0.1)
+        if model in ("max", "apex", "astra"):     # продвинутые модели отвечают смелее
+            lower = 0.15 if model == "astra" else 0.1
+            min_conf = max(0.15 if model == "astra" else 0.2, min_conf - lower)
         if res["answer"] is None or conf < min_conf:
             kind = "unknown"
             if (res["answer"] and res["kind"] == "knowledge" and conf >= min_conf * 0.6
@@ -338,7 +341,7 @@ class Brain:
         else:
             kind, text = res["kind"], res["answer"]
             if res["kind"] == "knowledge":
-                deep = self.deep_answer(question, model) if model in ("max", "apex") else None
+                deep = self.deep_answer(question, model) if model in ("max", "apex", "astra") else None
                 text = deep if deep else text + f"\n\n📚 Источник: {res['source']}"
         text = moderation.censor(text)  # модерация: цензурируем мат на всякий случай
         return self._store(question, text, conf, res["kind"], res["ref_id"], res["features"],
