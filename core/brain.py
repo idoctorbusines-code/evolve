@@ -318,11 +318,13 @@ class Brain:
         name = self.settings.get("bot_name", "Evolve")
         conv = conversation.reply(question, mode, name)  # естественное общение
         if conv:
-            return self._store(question, conv, 1.0, "chat", None, None, channel, chat_id, user_id, None)
+            return self._store(question, conv, 1.0, "chat", None, None, channel, chat_id, user_id, None,
+                               reasoning="Это обычное общение (приветствие/разговор) — ответил сам, без поиска по знаниям.")
         fast = instant.answer(question)  # калькулятор / время / система — точный мгновенный ответ
         if fast:
             text, src = fast
-            return self._store(question, text, 1.0, "instant", None, None, channel, chat_id, user_id, src)
+            return self._store(question, text, 1.0, "instant", None, None, channel, chat_id, user_id, src,
+                               reasoning=f"Посчитал/определил сам ({src}), без интернета — это точный мгновенный ответ.")
         res = self.think(question)
         conf, min_conf = res["confidence"], res["min_conf"]
         if model in ("max", "apex", "astra"):     # продвинутые модели отвечают смелее
@@ -344,10 +346,21 @@ class Brain:
                 deep = self.deep_answer(question, model) if model in ("max", "apex", "astra") else None
                 text = deep if deep else text + f"\n\n📚 Источник: {res['source']}"
         text = moderation.censor(text)  # модерация: цензурируем мат на всякий случай
+        feat = res.get("features") or {}
+        cov = int((feat.get("coverage") or 0) * 100)
+        if kind == "unknown":
+            reasoning = ("Выделил ключевые слова вопроса и поискал в своей памяти. Подходящего фрагмента "
+                         "с достаточной уверенностью не нашёл — поэтому честно говорю «не знаю» и ставлю "
+                         "вопрос в очередь на изучение.")
+        else:
+            reasoning = (f"Выделил ключевые слова и просмотрел {len(self.kn)} фрагментов знаний. "
+                         f"Лучший источник — «{res['source']}»: покрывает вопрос на {cov}%, "
+                         f"уверенность {int(conf * 100)}%. Собрал ответ из его самых подходящих предложений.")
         return self._store(question, text, conf, res["kind"], res["ref_id"], res["features"],
-                           channel, chat_id, user_id, res["source"], known=kind != "unknown")
+                           channel, chat_id, user_id, res["source"], known=kind != "unknown", reasoning=reasoning)
 
-    def _store(self, question, text, conf, kind, ref_id, features, channel, chat_id, user_id, source, known=True):
+    def _store(self, question, text, conf, kind, ref_id, features, channel, chat_id, user_id, source,
+               known=True, reasoning=None):
         with self.lock:
             cur = self.con.execute(
                 "INSERT INTO conversations(question, answer, confidence, kind, ref_id, features, channel, chat_id,"
@@ -357,7 +370,8 @@ class Brain:
             if kind == "knowledge" and ref_id:
                 self.con.execute("UPDATE knowledge SET uses=uses+1 WHERE id=?", (ref_id,))
             self.con.commit()
-        return {"id": cur.lastrowid, "answer": text, "confidence": round(conf, 3), "source": source, "known": known}
+        return {"id": cur.lastrowid, "answer": text, "confidence": round(conf, 3), "source": source,
+                "known": known, "reasoning": reasoning}
 
     def _remember_unknown(self, question):
         with self.lock:

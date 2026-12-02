@@ -37,6 +37,21 @@ def chunk_article(text, size=500):
     return chunks[:60]
 
 
+def dedup(con, rows):
+    """Убирает дубли фрагментов: и внутри одной пачки, и те, что УЖЕ есть в базе
+    (сравнение по тексту). Чтобы Evolve не хранил один и тот же кусок дважды."""
+    out, seen = [], set()
+    for r in rows:
+        text = (r[2] or "").strip()
+        if not text or text in seen:
+            continue
+        if con.execute("SELECT 1 FROM knowledge WHERE text=? LIMIT 1", (r[2],)).fetchone():
+            continue
+        seen.add(text)
+        out.append(r)
+    return out
+
+
 def ingest_title(con, title, lang, trust=1.0):
     """trust: первый результат поиска надёжнее (1.0), следующие — меньше."""
     if con.execute("SELECT 1 FROM knowledge WHERE title=? LIMIT 1", (title,)).fetchone():
@@ -47,8 +62,8 @@ def ingest_title(con, title, lang, trust=1.0):
     if con.execute("SELECT 1 FROM knowledge WHERE title=? LIMIT 1", (art["title"],)).fetchone():
         return 0
     now = time.time()
-    rows = [("wikipedia", art["title"], c, art["url"], trust, now)
-            for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)]  # фильтр мата/NSFW
+    rows = dedup(con, [("wikipedia", art["title"], c, art["url"], trust, now)
+                       for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)])  # фильтр + дедуп
     if not rows:
         return 0
     con.executemany("INSERT INTO knowledge(source, title, text, url, trust, created_at) VALUES(?,?,?,?,?,?)", rows)
@@ -94,8 +109,8 @@ def ingest_article(con, art, source, trust=0.9):
     if con.execute("SELECT 1 FROM knowledge WHERE title=? LIMIT 1", (art["title"],)).fetchone():
         return 0
     now = time.time()
-    rows = [(source, art["title"], c, art["url"], trust, now)
-            for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)]
+    rows = dedup(con, [(source, art["title"], c, art["url"], trust, now)
+                       for c in chunk_article(art["text"]) if moderation.ok_to_learn(c)])
     if not rows:
         return 0
     con.executemany("INSERT INTO knowledge(source, title, text, url, trust, created_at) VALUES(?,?,?,?,?,?)", rows)
@@ -177,15 +192,15 @@ def learn_words(con, log, limit=5):
             return added  # вероятно нет сети — остановимся, слова останутся в очереди
         if art and art["text"]:
             now = time.time()
-            chunks = [c for c in (chunk_article(art["text"]) or [art["text"][:500]])
-                      if moderation.ok_to_learn(c)]  # словарь тоже чистим
-            con.executemany(
-                "INSERT INTO knowledge(source, title, text, url, trust, created_at) "
-                "VALUES('wiktionary', ?, ?, ?, 1.0, ?)",
-                [(f"{art['title']} (словарь)", c, art["url"], now) for c in chunks])
+            raw = [c for c in (chunk_article(art["text"]) or [art["text"][:500]])
+                   if moderation.ok_to_learn(c)]  # словарь тоже чистим
+            rows = dedup(con, [("wiktionary", f"{art['title']} (словарь)", c, art["url"], 1.0, now) for c in raw])
+            if rows:
+                con.executemany(
+                    "INSERT INTO knowledge(source, title, text, url, trust, created_at) VALUES(?,?,?,?,?,?)", rows)
             con.execute("UPDATE words SET status='done' WHERE id=?", (r["id"],))
-            added += len(chunks)
-            log.append(f"📖 слово «{r['word']}»: +{len(chunks)} фрагм.")
+            added += len(rows)
+            log.append(f"📖 слово «{r['word']}»: +{len(rows)} фрагм.")
         else:
             con.execute("UPDATE words SET status='notfound' WHERE id=?", (r["id"],))
         con.commit()
