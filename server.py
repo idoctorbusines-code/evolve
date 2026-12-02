@@ -620,9 +620,9 @@ class Handler(BaseHTTPRequestHandler):
         channel = d.get("channel", "chat")
         chat_id = self._ensure_chat(con, d.get("chat_id"), q, "chat", uid) if channel == "chat" else None
         searched = False
-        if model == "online":                            # «живой» поиск в интернете под запрос
+        if model == "online":                            # реальный поиск в интернете под запрос
             try:
-                learner.study(con, q, db.get_setting(con, "wiki_lang") or "ru", [])
+                learner.study_live(con, q, db.get_setting(con, "wiki_lang") or "ru")
                 BRAIN.reload()
                 searched = True
             except Exception:
