@@ -116,6 +116,29 @@ def study_extra(con, query, lang, log):
     return added
 
 
+def study_live(con, query, lang="ru"):
+    """Онлайн-поиск под конкретный вопрос: реально берёт из ИНТЕРНЕТА (DuckDuckGo),
+    затем Википедия и доп. проекты Викимедиа. Возвращает число новых фрагментов."""
+    added = 0
+    try:
+        hit = web.duckduckgo(query)
+        if hit and hit.get("text"):
+            added += ingest_article(con, {"title": query.strip()[:80] or "ответ из интернета",
+                                          "text": hit["text"], "url": hit.get("url", "")},
+                                    "интернет", trust=0.95)
+    except Exception:
+        pass
+    try:
+        added += study(con, query, lang, []) or 0
+    except Exception:
+        pass
+    try:
+        added += study_extra(con, query, lang, [])
+    except Exception:
+        pass
+    return added
+
+
 def study_topic(con, title, lang, log):
     """Изучить статью по известному названию (учебный план/ссылка); если нет — поискать."""
     try:

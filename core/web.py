@@ -91,6 +91,32 @@ def article_links(title, lang="ru", limit=8):
     return out[:limit]
 
 
+def duckduckgo(query, timeout=12):
+    """Прямой ответ из интернета через DuckDuckGo Instant Answer API (бесплатно, без ключей).
+
+    Возвращает краткий текстовый ответ (определение/факт) или None. Это НЕ Википедия —
+    отдельный поиск по интернету, чтобы Evolve Online отвечал реально «из сети»."""
+    url = "https://api.duckduckgo.com/?" + urllib.parse.urlencode(
+        {"q": query, "format": "json", "no_html": "1", "skip_disambig": "1", "t": "evolve"})
+    req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Encoding": "identity"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+    for key in ("AbstractText", "Answer", "Definition"):
+        v = data.get(key)
+        if isinstance(v, str) and len(v.strip()) > 20:
+            src = data.get("AbstractSource") or "DuckDuckGo"
+            return {"text": v.strip(), "source": src,
+                    "url": data.get("AbstractURL") or "https://duckduckgo.com"}
+    for t in (data.get("RelatedTopics") or []):   # запасной вариант — связанные темы
+        if isinstance(t, dict) and isinstance(t.get("Text"), str) and len(t["Text"]) > 20:
+            return {"text": t["Text"].strip(), "source": "DuckDuckGo",
+                    "url": t.get("FirstURL") or "https://duckduckgo.com"}
+    return None
+
+
 def wiktionary(word, lang="ru", max_chars=6000):
     """Словарная статья (значения и переводы) из Wiktionary. None, если слова нет."""
     data = _get(lang, {"action": "query", "prop": "extracts", "explaintext": 1,
