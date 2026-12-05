@@ -1,0 +1,14 @@
+{
+  "name": "evolve-ios",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Evolve AI — native iOS wrapper (Capacitor)",
+  "dependencies": {
+    "@capacitor/core": "^6.1.2",
+    "@capacitor/ios": "^6.1.2"
+  },
+  "devDependencies": {
+    "@capacitor/assets": "^3.0.5",
+    "@capacitor/cli": "^6.1.2"
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "appId": "com.scripthome.evolve",
+  "appName": "Evolve",
+  "webDir": "www",
+  "backgroundColor": "#05060a",
+  "server": {
+    "url": "https://evolve-nez0.onrender.com/chat",
+    "cleartext": false
+  },
+  "ios": {
+    "backgroundColor": "#05060a",
+    "contentInset": "always"
+  }
+}
