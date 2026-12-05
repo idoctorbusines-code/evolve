@@ -87,6 +87,9 @@ def _auth_cookie():
 
 _load_auth()
 PAGES = {"/": "chat.html", "/chat": "chat.html", "/admin": "admin.html", "/train": "train.html", "/login": "login.html"}
+# Публичные статические файлы из web/ (иконки, PWA-манифест) — чтобы Evolve ставился как приложение на iPhone.
+STATIC_EXT = {".png": "image/png", ".webmanifest": "application/manifest+json", ".ico": "image/x-icon",
+              ".svg": "image/svg+xml", ".json": "application/json", ".webp": "image/webp", ".txt": "text/plain"}
 # API, доступные любому вошедшему пользователю; остальное /api/* — только владельцу.
 USER_API = {"/api/stats", "/api/chat", "/api/chats", "/api/chat_messages",
             "/api/chats/delete", "/api/chats/rename", "/api/feedback", "/api/me",
@@ -234,6 +237,11 @@ class Handler(BaseHTTPRequestHandler):
         if u.path in ("/favicon.ico", "/evolve.ico") and os.path.exists(os.path.join(WEB_DIR, "evolve.ico")):
             with open(os.path.join(WEB_DIR, "evolve.ico"), "rb") as f:
                 return self._send(200, f.read(), "image/x-icon")
+        name = os.path.basename(u.path)            # публичные статические файлы (иконки, манифест PWA)
+        ext = os.path.splitext(name)[1].lower()
+        if ext in STATIC_EXT and name == u.path.strip("/") and os.path.isfile(os.path.join(WEB_DIR, name)):
+            with open(os.path.join(WEB_DIR, name), "rb") as f:
+                return self._send(200, f.read(), STATIC_EXT[ext])
         self.user = self._current_user()
         if u.path != "/login":                       # вход свободен; остальное — после авторизации
             if not self.user:
@@ -753,6 +761,14 @@ class Server(ThreadingHTTPServer):
 
 def main():
     _load_auth()
+    try:                                 # разовый перевод на обучение каждые 30 минут
+        con0 = db.connect()
+        if db.get_setting(con0, "learn_interval_min") == "60":
+            db.set_setting(con0, "learn_interval_min", "30")
+            log("интервал обучения переключён на 30 минут")
+        con0.close()
+    except Exception:
+        pass
     try:
         httpd = Server((BIND_HOST, PORT), Handler)
     except OSError:
