@@ -19,7 +19,7 @@ DOMAIN = "evolve.local"   # локальный «домен» ИИ (через �
 
 DEFAULT_SETTINGS = {
     "bot_name": "Evolve",
-    "learn_interval_min": "60",     # как часто сам учится (минуты)
+    "learn_interval_min": "30",     # как часто сам учится (минуты)
     "internet_enabled": "1",        # 1 = можно ходить в интернет
     "wiki_lang": "ru",              # язык Википедии
     "min_confidence": "0.35",       # ниже этого порога ИИ говорит «не знаю»
