@@ -9,18 +9,27 @@ workflows:
       - name: Install JS deps
         working_directory: ios-app
         script: npm install
-      - name: Add iOS platform + app icon
+      - name: Add iOS platform + raise deployment target + icon
         working_directory: ios-app
         script: |
+          set -e
           npx cap add ios
+          # Xcode 27 требует минимум iOS 15 — поднимаем цель развёртывания
+          sed -i '' "s/platform :ios, '13.0'/platform :ios, '15.0'/" ios/App/Podfile || true
+          sed -i '' "s/platform :ios, '14.0'/platform :ios, '15.0'/" ios/App/Podfile || true
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 13.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj || true
+          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = 14.0;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj || true
+          # иконка из живого сайта
           mkdir -p resources
           curl -sL https://evolve-nez0.onrender.com/icon-512.png -o resources/icon.png || true
           sips -z 1024 1024 resources/icon.png || true
           npx capacitor-assets generate --ios || true
+          # пересобрать поды с новой целью 15.0 и синхронизировать web
           npx cap sync ios
       - name: Build unsigned archive + package .ipa
         working_directory: ios-app
         script: |
+          set -e
           cd ios/App
           xcodebuild \
             -workspace App.xcworkspace \
@@ -29,10 +38,13 @@ workflows:
             -sdk iphoneos \
             -archivePath "$PWD/build/App.xcarchive" \
             archive \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            IPHONEOS_DEPLOYMENT_TARGET=15.0
           cd build
           mkdir -p Payload
           cp -R App.xcarchive/Products/Applications/App.app Payload/
           zip -r9 Evolve-unsigned.ipa Payload
+          ls -lh Evolve-unsigned.ipa
     artifacts:
       - ios-app/ios/App/build/Evolve-unsigned.ipa
+      - ios-app/ios/App/build/*.ipa
