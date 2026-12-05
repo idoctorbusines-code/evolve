@@ -1,0 +1,38 @@
+workflows:
+  evolve-ios-unsigned:
+    name: Evolve iOS (unsigned .ipa)
+    instance_type: mac_mini_m2
+    max_build_duration: 60
+    environment:
+      node: 20
+    scripts:
+      - name: Install JS deps
+        working_directory: ios-app
+        script: npm install
+      - name: Add iOS platform + app icon
+        working_directory: ios-app
+        script: |
+          npx cap add ios
+          mkdir -p resources
+          curl -sL https://evolve-nez0.onrender.com/icon-512.png -o resources/icon.png || true
+          sips -z 1024 1024 resources/icon.png || true
+          npx capacitor-assets generate --ios || true
+          npx cap sync ios
+      - name: Build unsigned archive + package .ipa
+        working_directory: ios-app
+        script: |
+          cd ios/App
+          xcodebuild \
+            -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$PWD/build/App.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY=""
+          cd build
+          mkdir -p Payload
+          cp -R App.xcarchive/Products/Applications/App.app Payload/
+          zip -r9 Evolve-unsigned.ipa Payload
+    artifacts:
+      - ios-app/ios/App/build/Evolve-unsigned.ipa
