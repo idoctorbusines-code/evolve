@@ -2,9 +2,17 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Evolve AI — вход</title>
 <link rel="icon" href="/evolve.ico">
+<!-- PWA: установка на iPhone/Android как приложение -->
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#07070c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Evolve">
+<link rel="apple-touch-icon" href="/icon-180.png">
 <style>
 :root{--bg:#07070c;--surface:#141019;--line:#2a2140;--line2:#3a2e5a;--text:#eceef4;--muted:#9a90b5;
   --g1:#7b3ff2;--g2:#9b6bff;--g3:#c08bff;--grad:linear-gradient(90deg,#7b3ff2,#9b6bff,#c08bff)}
@@ -94,6 +102,31 @@ $("f").onsubmit = async e => {
   if (r.ok) location.href = "/chat";
   else { $("err").textContent = r.error || "Не получилось"; }
 };
+
+/* iOS: подсказка «установить на экран Домой» (Safari, если ещё не установлено) */
+(function(){
+  var isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  var standalone = ("standalone" in navigator) && navigator.standalone;
+  if (!isIOS || standalone || localStorage.getItem("a2hs_hide")) return;
+  var b = document.createElement("div");
+  b.id = "a2hs";
+  b.innerHTML = '<div class="a2hs-in"><b>📲 Поставь Evolve как приложение</b>'
+    + '<span>Нажми <b>Поделиться</b> ⬆️ внизу Safari → <b>«На экран Домой»</b></span></div>'
+    + '<button id="a2hsX" aria-label="Закрыть">✕</button>';
+  document.body.appendChild(b);
+  document.getElementById("a2hsX").onclick = function(){ b.remove(); localStorage.setItem("a2hs_hide","1"); };
+})();
 </script>
+<style>
+#a2hs{position:fixed;left:12px;right:12px;bottom:14px;z-index:50;display:flex;gap:10px;align-items:center;
+  background:#171022;border:1px solid #3a2e5a;border-radius:16px;padding:12px 14px;box-shadow:0 18px 50px #000a;
+  animation:a2hsUp .4s ease}
+@keyframes a2hsUp{from{transform:translateY(20px);opacity:0}to{transform:none;opacity:1}}
+#a2hs .a2hs-in{display:flex;flex-direction:column;gap:3px;flex:1}
+#a2hs b{color:#eceef4;font-size:14px}
+#a2hs span{color:#9a90b5;font-size:13px;line-height:1.4}
+#a2hs #a2hsX{flex-shrink:0;width:30px;height:30px;border-radius:50%;border:1px solid #3a2e5a;background:#0e0a16;
+  color:#9a90b5;font-size:14px;cursor:pointer}
+</style>
 </body>
 </html>
