@@ -178,10 +178,12 @@ def init_db():
 
 
 def seed_curriculum(con):
-    """Один раз кладёт в очередь важнейшие темы и слова (учебный план)."""
-    if get_setting(con, "curriculum_seeded") == "1":
-        return
+    """Кладёт учебную программу в очередь. При новой версии программы (curriculum.VERSION)
+    до-добавляет новые темы на всех базах — старые не дублируются (topic UNIQUE)."""
     from . import curriculum
+    ver = str(getattr(curriculum, "VERSION", 1))
+    if get_setting(con, "curriculum_version") == ver:
+        return
     now = time.time()
     con.executemany("INSERT OR IGNORE INTO topics(topic, lang, prio, created_at) VALUES(?, 'ru', 0, ?)",
                     [(t, now) for t in curriculum.TOPICS])
@@ -189,6 +191,7 @@ def seed_curriculum(con):
                     [(t, now) for t in curriculum.TOPICS_EN])
     con.executemany("INSERT OR IGNORE INTO words(word, lang, created_at) VALUES(?, 'ru', ?)",
                     [(w, now) for w in curriculum.WORDS])
+    set_setting(con, "curriculum_version", ver)
     set_setting(con, "curriculum_seeded", "1")
     con.commit()
 
