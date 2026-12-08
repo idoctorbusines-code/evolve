@@ -326,14 +326,17 @@ class Handler(BaseHTTPRequestHandler):
             owner = self.user["role"] == "owner"
             apex = owner or self._apex_ok(con, self.user["id"])
             lim = int(db.get_setting(con, "user_daily_limit") or 150)
+            kn = con.execute("SELECT COUNT(*) FROM knowledge").fetchone()[0]
+            level = 1 + kn // 50000           # версия растёт: 50000 знаний = 2.0, 100000 = 3.0 …
             return {"models": [
-                {"id": "evolve1", "name": "Evolve 1.0", "desc": "Умный помощник: общение, знания, счёт", "locked": False},
+                {"id": "evolve1", "name": f"Evolve {level}.0", "desc": "Умный помощник: общение, знания, счёт", "locked": False},
                 {"id": "online", "name": "Evolve Online", "desc": "Ищет свежую информацию в интернете", "locked": False},
                 {"id": "max", "name": "Evolve Max", "desc": "Отвечает глубже и смелее", "locked": False},
                 {"id": "apex", "name": "Evolve Apex", "desc": "Эксклюзив — после испытаний", "locked": not apex},
                 {"id": "astra", "name": "Evolve Astra", "desc": "Личная модель владельца — максимум глубины", "locked": not owner, "special": True}],
                 "apex": apex, "owner": owner, "limit": lim,
-                "used": 0 if owner else self._usage_today(con, self.user["id"])}
+                "used": 0 if owner else self._usage_today(con, self.user["id"]),
+                "knowledge": kn, "level": level, "next_level_at": level * 50000}
         if path == "/api/related":        # похожие вопросы (новая фича)
             return {"related": BRAIN.related(q.get("q", ""), 3)}
         if path == "/api/know_search":    # «что ты знаешь?» — поиск по базе знаний (новая фича)
