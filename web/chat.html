@@ -385,7 +385,6 @@ body.code .modelpick{display:none}
     <button class="icon-btn" id="panelBtn" title="Центр управления: живой экран и задачи" style="display:none">🖥️</button>
     <button class="icon-btn" id="copyChat" title="Копировать весь чат">📋</button>
     <button class="icon-btn" id="ttsBtn" title="Озвучивать ответы голосом">🔊</button>
-    <button class="icon-btn" id="sfxBtn" title="Звуки интерфейса">🔔</button>
     <div class="theme-pick"><button class="icon-btn" id="themeBtn" title="Тема (цвета)">🎨</button><div class="theme-menu" id="themeMenu"></div></div>
     <button class="icon-btn" id="voiceChatBtn" title="Голосовой чат (без рук): говори — отвечу голосом">📞</button>
     <button class="icon-btn" id="permBtn" title="Права Evolve Code" style="display:none">🛡️</button>
@@ -1103,7 +1102,7 @@ let currentModel = "evolve1", MODELS = [];
 const MODEL_IC = {evolve1:"💬", online:"🌐", max:"🔮", apex:"👑", astra:"🌌"};
 const modelBtn = $("#modelBtn"), modelMenu = $("#modelMenu");
 /* ---------- звуки интерфейса (Web Audio, без файлов) ---------- */
-let SFX_ON = _ls.getItem("sfx") !== "0", _ac = null;
+let SFX_ON = false, _ac = null;   // звуки интерфейса выключены
 function _actx() { if (!_ac) { try { _ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } return _ac; }
 function tone(freq, dur, type, vol, when) {
   const ac = _actx(); if (!ac) return; const t = ac.currentTime + (when || 0);
