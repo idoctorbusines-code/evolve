@@ -21,6 +21,20 @@
   --grad:linear-gradient(90deg,var(--g1),var(--g2),var(--g3));
   --r:14px; --ease:cubic-bezier(.2,.8,.2,1);
 }
+/* темы — меняют акцентные цвета (--grad пересчитывается сам) */
+html[data-theme="ocean"]{--g1:#22d3ee;--g2:#3b82f6;--g3:#8b5cf6}
+html[data-theme="emerald"]{--g1:#34d399;--g2:#10b981;--g3:#22d3ee}
+html[data-theme="sunset"]{--g1:#fbbf24;--g2:#fb7185;--g3:#f43f5e}
+html[data-theme="gold"]{--g1:#fde047;--g2:#fbbf24;--g3:#fb923c}
+html[data-theme="crimson"]{--g1:#fb7185;--g2:#f43f5e;--g3:#be123c}
+.theme-pick{position:relative}
+.theme-menu{position:absolute;top:calc(100% + 7px);right:0;background:var(--surface);border:1px solid var(--line2);border-radius:14px;padding:8px;box-shadow:0 20px 50px #000a;z-index:30;display:none;grid-template-columns:repeat(3,1fr);gap:8px;width:230px}
+.theme-menu.open{display:grid}
+.theme-sw{display:flex;flex-direction:column;align-items:center;gap:5px;padding:7px 4px;border-radius:10px;cursor:pointer;border:1px solid transparent;transition:.12s}
+.theme-sw:hover{background:var(--surface2)}
+.theme-sw.sel{border-color:var(--line2);background:var(--surface2)}
+.theme-sw i{width:28px;height:28px;border-radius:50%;display:block}
+.theme-sw span{font-size:11px;color:var(--muted)}
 *{box-sizing:border-box}
 html,body{height:100%;margin:0}
 body{font:15px/1.6 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;background:var(--bg);color:var(--text);display:flex;overflow:hidden}
@@ -46,6 +60,29 @@ body.collapsed aside{margin-left:-268px}
 .orb{width:26px;height:26px;border-radius:50%;background:conic-gradient(from 0deg,var(--g1),var(--g2),var(--g3),var(--g1));position:relative;flex-shrink:0}
 .orb::after{content:"";position:absolute;inset:5px;border-radius:50%;background:var(--side)}
 .orb.small::after{inset:4px;background:var(--bg)}
+/* логотип-кольцо */
+.logo-ring{width:30px;height:30px;flex-shrink:0;filter:drop-shadow(0 0 7px #7c5cffaa);animation:ringSpin 14s linear infinite}
+@keyframes ringSpin{to{transform:rotate(360deg)}}
+.hero-logo{display:flex;justify-content:center;margin:0 0 14px}
+.hero-logo img{width:118px;height:118px;filter:drop-shadow(0 0 26px #7c5cff88);
+  animation:heroIn .9s cubic-bezier(.2,.8,.2,1) both, ringSpin 20s linear infinite 1s, heroGlow 4s ease-in-out infinite 1s}
+@keyframes heroIn{from{transform:scale(.3);opacity:0;filter:drop-shadow(0 0 0 #7c5cff)}to{transform:scale(1);opacity:1}}
+@keyframes heroGlow{0%,100%{filter:drop-shadow(0 0 20px #7c5cff77)}50%{filter:drop-shadow(0 0 40px #c77dffbb)}}
+/* уровень Evolve (растёт с знаниями) */
+.level-wrap{max-width:320px;margin:0 auto 18px;animation:fadeUp .6s .5s both}
+.level-top{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--muted);margin-bottom:6px}
+.level-top b{color:var(--text);font-size:15px}
+.level-bar{height:7px;border-radius:99px;background:var(--surface);border:1px solid var(--line);overflow:hidden}
+.level-bar i{display:block;height:100%;border-radius:99px;background:var(--grad);transition:width .8s var(--ease)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+/* праздник при новом уровне */
+.levelup-ov{position:fixed;inset:0;z-index:70;pointer-events:none;display:grid;place-items:center;overflow:hidden;animation:fade .3s}
+.levelup-card{text-align:center;font-size:42px;animation:luPop .6s cubic-bezier(.2,1.4,.3,1) both}
+.levelup-card .lu-big{font-size:40px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin-top:4px}
+.levelup-card .lu-sub{font-size:16px;color:var(--text);margin-top:6px}
+@keyframes luPop{0%{transform:scale(.4);opacity:0}60%{transform:scale(1.08)}100%{transform:scale(1);opacity:1}}
+.levelup-ov span{position:absolute;top:-6%;animation:luFall 3.2s linear forwards}
+@keyframes luFall{to{transform:translateY(110vh) rotate(360deg);opacity:0}}
 .newchat{margin:8px 14px 12px;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:12px;background:var(--surface);border:1px solid var(--line);transition:.2s}
 .newchat:hover{border-color:var(--line2);background:var(--surface2);transform:translateY(-1px)}
 .newchat span{font-size:18px;line-height:1}
@@ -136,7 +173,13 @@ body.code .hello .g{background-image:linear-gradient(90deg,#2fd6a0,var(--g1),var
 .fav{margin-top:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
 .fav-q{font-size:13px;color:var(--muted);margin-bottom:4px}
 .fav-a{font-size:14px;margin-bottom:8px}
-.reasoning{margin-top:10px;padding:10px 12px;border:1px dashed var(--line2);border-radius:10px;background:var(--surface);color:var(--muted);font-size:13px;line-height:1.5}
+.reason-box{margin:0 0 10px;border:1px solid var(--line);border-left:3px solid var(--g2);border-radius:10px;background:var(--surface);overflow:hidden;animation:fade .3s}
+.reason-head{display:flex;justify-content:space-between;align-items:center;padding:8px 12px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+.reason-head:hover{color:var(--text)}
+.reason-body{padding:0 12px 10px;font-size:13px;color:var(--muted);font-style:italic;line-height:1.55;display:none}
+.reason-box.open .reason-body{display:block}
+.rb-caret{transition:transform .2s;font-size:11px}
+.reason-box.open .rb-caret{transform:rotate(180deg)}
 .conf{width:34px;height:4px;border-radius:4px;background:var(--line);overflow:hidden;display:inline-block}
 .conf i{display:block;height:100%;background:var(--grad)}
 
@@ -308,7 +351,7 @@ body.code .modelpick{display:none}
 <div class="aurora"><i></i><i></i><i></i></div>
 
 <aside>
-  <div class="brand"><div class="orb"></div><b>Evolve</b><span style="color:var(--dim);font-weight:500">AI</span></div>
+  <div class="brand"><img src="/evolve.png" class="logo-ring" alt=""><b>Evolve</b><span style="color:var(--dim);font-weight:500">AI</span></div>
   <button class="newchat" id="newChat"><span>＋</span> Новый чат</button>
   <div class="chats" id="chats"></div>
   <div class="side-foot">
@@ -342,6 +385,8 @@ body.code .modelpick{display:none}
     <button class="icon-btn" id="panelBtn" title="Центр управления: живой экран и задачи" style="display:none">🖥️</button>
     <button class="icon-btn" id="copyChat" title="Копировать весь чат">📋</button>
     <button class="icon-btn" id="ttsBtn" title="Озвучивать ответы голосом">🔊</button>
+    <button class="icon-btn" id="sfxBtn" title="Звуки интерфейса">🔔</button>
+    <div class="theme-pick"><button class="icon-btn" id="themeBtn" title="Тема (цвета)">🎨</button><div class="theme-menu" id="themeMenu"></div></div>
     <button class="icon-btn" id="voiceChatBtn" title="Голосовой чат (без рук): говори — отвечу голосом">📞</button>
     <button class="icon-btn" id="permBtn" title="Права Evolve Code" style="display:none">🛡️</button>
   </header>
@@ -360,7 +405,7 @@ body.code .modelpick{display:none}
         <button class="send" id="send" disabled>↑</button>
       </div>
     </div>
-    <div class="hint" id="hint">Evolve может ошибаться. Он сам учится каждый час и на твоих 👍/👎.</div>
+    <div class="hint" id="hint">Evolve может ошибаться. Она сама учится каждые 30 минут и на твоих 👍/👎.</div>
   </div>
 </main>
 
@@ -436,6 +481,8 @@ body.code .modelpick{display:none}
 
 <script>
 const TOKEN = "__EVOLVE_TOKEN__";
+/* безопасное хранилище: если localStorage недоступен (приватный режим/некоторые WebView) — память, без краша */
+let _ls; try { const s = window["local" + "Storage"]; s.getItem("_t"); _ls = s; } catch (e) { const m = {}; _ls = {getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = "" + v; }, removeItem: k => { delete m[k]; }}; }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const api = (p, body) => fetch(p, body ? {method:"POST", headers:{"Content-Type":"application/json","X-Evolve-Token":TOKEN}, body:JSON.stringify(body)} : {}).then(r => r.json());
@@ -465,7 +512,7 @@ function setMode(m, keepChat) {
   input.placeholder = m === "code" ? "Что сделать на компьютере? Например: создай проект flask demo" : "Спроси Evolve…";
   $("#hint").textContent = m === "code"
     ? "Evolve Code действует только с твоего разрешения. Каждое действие видно и записывается в журнал."
-    : "Evolve может ошибаться. Он сам учится каждый час и на твоих 👍/👎.";
+    : "Evolve может ошибаться. Она сама учится каждые 30 минут и на твоих 👍/👎.";
   if (!keepChat) { chatId = null; renderWelcome(); renderChats(); }
   if (m === "code") refreshCode(true);
 }
@@ -483,6 +530,8 @@ const SUGG = {
 function renderWelcome() {
   const words = mode === "code" ? ["Evolve","Code"] : ["Привет,","я","Evolve"];
   col.innerHTML = `<div class="welcome">
+    <div class="hero-logo"><img src="/evolve.png" alt="Evolve"></div>
+    ${mode === "chat" ? '<div class="level-wrap" id="levelWrap"></div>' : ""}
     <h1 class="hello">${words.map((w,i) => `<span class="w ${i === words.length-1 || mode==="code" ? "g" : ""}" style="animation-delay:${i*.12}s">${w}</span>`).join(" ")}</h1>
     <div class="sub">${mode === "code" ? "Скажи, что сделать: я выполню на компьютере, с твоего разрешения" : "Чем помочь сегодня?"}</div>
     <div class="cards">${SUGG[mode].map(([t,ic],i) => `<button class="card" style="animation-delay:${.55+i*.07}s" data-q="${esc(t)}">${esc(t)}<span class="ic">${ic}</span></button>`).join("")}</div>
@@ -491,7 +540,7 @@ function renderWelcome() {
   col.querySelectorAll(".card").forEach(c => c.onclick = () => { input.value = c.dataset.q; send(); });
   const sb = document.getElementById("surprise");
   if (sb) sb.onclick = surpriseFact;
-  if (mode === "chat") showLearned();
+  if (mode === "chat") { showLearned(); loadModels(); }
 }
 
 async function surpriseFact() {
@@ -593,7 +642,10 @@ async function finishAI(d, r, anim = true) {
   d.classList.remove("thinking");
   const body = d.querySelector(".ai-body");
   const src = sourceOf(r.answer);
-  body.innerHTML = `<div class="ai-text"></div>`;
+  const reasonHtml = r.reasoning ? `<div class="reason-box open"><div class="reason-head">💭 Размышление<span class="rb-caret">▾</span></div><div class="reason-body">${esc(r.reasoning)}</div></div>` : "";
+  body.innerHTML = reasonHtml + `<div class="ai-text"></div>`;
+  const rh = body.querySelector(".reason-head");
+  if (rh) rh.onclick = () => rh.parentElement.classList.toggle("open");
   const t = body.querySelector(".ai-text");
   if (anim) await typeInto(t, fmt(r.answer)); else t.innerHTML = fmt(r.answer);
   const conf = r.confidence ?? 0;
@@ -601,18 +653,15 @@ async function finishAI(d, r, anim = true) {
   meta.innerHTML = `<button title="Копировать" data-a="copy">⧉</button>
     ${r.id ? `<button title="Хороший ответ" data-a="1" class="${r.rating > 0 ? "on" : ""}">👍</button><button title="Плохой ответ" data-a="-1" class="${r.rating < 0 ? "on" : ""}">👎</button>` : ""}
     ${r.q && src ? `<button title="Объяснить проще" data-a="tldr">💡 проще</button>` : ""}
-    ${r.reasoning ? `<button title="Как Evolve думал" data-a="why">🧠 ход мыслей</button>` : ""}
     <button title="В избранное" data-a="save">⭐</button>
     ${src ? `<span class="chip">📚 ${esc(src)}</span>` : ""}
     <span class="chip" title="Уверенность"><span class="conf"><i style="width:${Math.round(conf*100)}%"></i></span>${Math.round(conf*100)}%</span>`;
   if (!anim) meta.style.animation = "none", meta.style.opacity = 1;
   body.append(meta);
-  if (r.reasoning) { const rz = document.createElement("div"); rz.className = "reasoning"; rz.style.display = "none"; rz.innerHTML = "🧠 " + esc(r.reasoning); body.append(rz); }
-  if (anim) speak(r.answer);  // озвучить, если включён 🔊
+  if (anim) { sfx("recv"); speak(r.answer); }  // звук + озвучка
   meta.querySelectorAll("button").forEach(b => b.onclick = async () => {
     const a = b.dataset.a;
     if (a === "copy") { navigator.clipboard.writeText(r.answer.replace(/\n*📚 Источник:.*$/m, "")); toast("Скопировано"); return; }
-    if (a === "why") { const rz = body.querySelector(".reasoning"); if (rz) { const show = rz.style.display === "none"; rz.style.display = show ? "block" : "none"; b.classList.toggle("on", show); } return; }
     if (a === "save") { saveFav(r.q || "", r.answer); b.classList.add("on"); toast("Добавлено в избранное ⭐"); return; }
     if (a === "tldr") {
       b.disabled = true; b.textContent = "…";
@@ -866,11 +915,11 @@ async function showRelated(d, q) {
 }
 
 /* ---------- избранные ответы (новая фича) ---------- */
-function getFavs() { try { return JSON.parse(localStorage.getItem("favs") || "[]"); } catch (e) { return []; } }
+function getFavs() { try { return JSON.parse(_ls.getItem("favs") || "[]"); } catch (e) { return []; } }
 function saveFav(q, a) {
   const favs = getFavs();
   favs.unshift({q, a: a.replace(/\n*📚 Источник:.*$/m, "").trim(), t: Date.now()});
-  localStorage.setItem("favs", JSON.stringify(favs.slice(0, 100)));
+  _ls.setItem("favs", JSON.stringify(favs.slice(0, 100)));
 }
 $("#savedBtn").onclick = () => {
   const favs = getFavs();
@@ -881,7 +930,7 @@ $("#savedBtn").onclick = () => {
      <button class="rchip" data-del="${i}">✕ убрать</button></div>`).join("");
   d.querySelector(".ai-body").innerHTML = `<div class="ai-text"><b>⭐ Избранное (${favs.length}):</b></div>${items}`;
   d.querySelectorAll("[data-del]").forEach(b => b.onclick = () => {
-    const arr = getFavs(); arr.splice(+b.dataset.del, 1); localStorage.setItem("favs", JSON.stringify(arr));
+    const arr = getFavs(); arr.splice(+b.dataset.del, 1); _ls.setItem("favs", JSON.stringify(arr));
     b.closest(".fav").remove(); toast("Убрано");
   });
   scrollDown();
@@ -965,7 +1014,7 @@ addEventListener("keydown", e => {
 async function send() {
   const q = input.value.trim(); if (!q || busy) return;
   busy = true; input.value = ""; autosize(); $("#send").disabled = true;
-  addUser(q);
+  addUser(q); sfx("send");
   if (voiceChat) vState("thinking", null, "");
   try {
     if (mode === "code") {
@@ -1011,8 +1060,8 @@ function closeSide() { if (isMobile()) document.body.classList.add("collapsed");
 $("#scrim").onclick = closeSide;
 
 /* ---------- размер текста (A− / A+) ---------- */
-let fsz = parseFloat(localStorage.getItem("fsz") || "15");
-function applyFsz() { document.documentElement.style.setProperty("font-size", "16px"); document.body.style.fontSize = fsz + "px"; localStorage.setItem("fsz", fsz); }
+let fsz = parseFloat(_ls.getItem("fsz") || "15");
+function applyFsz() { document.documentElement.style.setProperty("font-size", "16px"); document.body.style.fontSize = fsz + "px"; _ls.setItem("fsz", fsz); }
 $("#fontMinus").onclick = () => { fsz = Math.max(12, fsz - 1); applyFsz(); };
 $("#fontPlus").onclick = () => { fsz = Math.min(22, fsz + 1); applyFsz(); };
 applyFsz();
@@ -1053,6 +1102,65 @@ $("#logoutBtn").onclick = async () => { await api("/api/account/logout", {}); lo
 let currentModel = "evolve1", MODELS = [];
 const MODEL_IC = {evolve1:"💬", online:"🌐", max:"🔮", apex:"👑", astra:"🌌"};
 const modelBtn = $("#modelBtn"), modelMenu = $("#modelMenu");
+/* ---------- звуки интерфейса (Web Audio, без файлов) ---------- */
+let SFX_ON = _ls.getItem("sfx") !== "0", _ac = null;
+function _actx() { if (!_ac) { try { _ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {} } return _ac; }
+function tone(freq, dur, type, vol, when) {
+  const ac = _actx(); if (!ac) return; const t = ac.currentTime + (when || 0);
+  const o = ac.createOscillator(), g = ac.createGain();
+  o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol || 0.1, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(g); g.connect(ac.destination); o.start(t); o.stop(t + dur + 0.02);
+}
+function sfx(name) {
+  if (!SFX_ON) return;
+  if (name === "send") tone(520, 0.12, "sine", 0.07);
+  else if (name === "recv") { tone(660, 0.1, "sine", 0.06); tone(880, 0.12, "sine", 0.05, 0.07); }
+  else if (name === "levelup") [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.3, "triangle", 0.1, i * 0.1));
+  else if (name === "click") tone(320, 0.05, "square", 0.035);
+}
+addEventListener("pointerdown", () => { const ac = _actx(); if (ac && ac.state === "suspended") ac.resume(); }, {once: false});
+if ($("#sfxBtn")) { $("#sfxBtn").classList.toggle("on", SFX_ON);
+  $("#sfxBtn").onclick = () => { SFX_ON = !SFX_ON; _ls.setItem("sfx", SFX_ON ? "1" : "0"); $("#sfxBtn").classList.toggle("on", SFX_ON); if (SFX_ON) sfx("levelup"); toast(SFX_ON ? "Звуки включены 🔔" : "Звуки выключены"); }; }
+
+/* ---------- темы (цвета интерфейса) ---------- */
+const THEMES = [["aurora","Аврора","#4f8cff,#9b6bff,#ff6bb0"],["ocean","Океан","#22d3ee,#3b82f6,#8b5cf6"],["emerald","Изумруд","#34d399,#10b981,#22d3ee"],["sunset","Закат","#fbbf24,#fb7185,#f43f5e"],["gold","Золото","#fde047,#fbbf24,#fb923c"],["crimson","Рубин","#fb7185,#f43f5e,#be123c"]];
+function applyTheme(id) { if (id && id !== "aurora") document.documentElement.dataset.theme = id; else document.documentElement.removeAttribute("data-theme"); _ls.setItem("theme", id || "aurora"); renderThemeMenu(); }
+function renderThemeMenu() {
+  const cur = _ls.getItem("theme") || "aurora", tm = $("#themeMenu"); if (!tm) return;
+  tm.innerHTML = THEMES.map(([id, name, g]) => `<div class="theme-sw ${id === cur ? "sel" : ""}" data-t="${id}"><i style="background:linear-gradient(135deg,${g})"></i><span>${name}</span></div>`).join("");
+  tm.querySelectorAll(".theme-sw").forEach(el => el.onclick = () => { applyTheme(el.dataset.t); sfx("click"); tm.classList.remove("open"); });
+}
+if ($("#themeBtn")) {
+  $("#themeBtn").onclick = e => { e.stopPropagation(); renderThemeMenu(); $("#themeMenu").classList.toggle("open"); };
+  document.addEventListener("click", e => { if (!$(".theme-pick").contains(e.target)) $("#themeMenu").classList.remove("open"); });
+}
+applyTheme(_ls.getItem("theme") || "aurora");
+
+/* ---------- уровень Evolve (растёт с знаниями) ---------- */
+let _knownLevel = +(_ls.getItem("evLevel") || 1);
+function renderLevel(r) {
+  const el = document.getElementById("levelWrap"); if (!el || typeof r.level !== "number") return;
+  const prev = (r.level - 1) * 50000, into = Math.max(0, r.knowledge - prev);
+  const pct = Math.min(100, Math.round(into / 50000 * 100));
+  const left = Math.max(0, r.next_level_at - r.knowledge);
+  el.innerHTML = `<div class="level-top"><b>Evolve ${r.level}.0</b><span>${r.knowledge.toLocaleString("ru")} знаний · до ${r.level + 1}.0 ещё ${left.toLocaleString("ru")}</span></div><div class="level-bar"><i style="width:${pct}%"></i></div>`;
+}
+function checkLevelUp(level) {
+  if (typeof level !== "number") return;
+  if (level > _knownLevel) { _knownLevel = level; _ls.setItem("evLevel", level); sfx("levelup"); levelUpBurst(level); }
+  else if (level !== _knownLevel) { _knownLevel = level; _ls.setItem("evLevel", level); }
+}
+function levelUpBurst(level) {
+  toast("🎉 Evolve достигла уровня " + level + ".0!");
+  const ov = document.createElement("div"); ov.className = "levelup-ov";
+  let sparks = ""; for (let i = 0; i < 24; i++) sparks += `<span style="left:${Math.random()*100}%;animation-delay:${Math.random()*0.5}s;font-size:${12+Math.random()*18}px">${["✦","⭐","✨","💫"][i%4]}</span>`;
+  ov.innerHTML = `<div class="levelup-card">🎉<div class="lu-big">Evolve ${level}.0</div><div class="lu-sub">Новый уровень! Я стала умнее 🧠</div></div>${sparks}`;
+  document.body.appendChild(ov);
+  setTimeout(() => ov.remove(), 3800);
+}
+
 async function loadModels() {
   try {
     const r = await api("/api/models");
@@ -1060,6 +1168,7 @@ async function loadModels() {
     const cur = MODELS.find(m => m.id === currentModel) || MODELS[0];
     if (cur) { $("#modelBtnName").textContent = cur.name; $("#modelBtnIc").textContent = MODEL_IC[cur.id] || "✨"; }
     renderModelMenu();
+    renderLevel(r); checkLevelUp(r.level);
   } catch (e) {}
 }
 function renderModelMenu() {
@@ -1078,7 +1187,7 @@ function pickModel(id) {
   currentModel = id;
   $("#modelBtnName").textContent = m.name; $("#modelBtnIc").textContent = MODEL_IC[id] || "✨";
   renderModelMenu(); toast("Модель: " + m.name);
-  if (id === "astra" && !localStorage.getItem("astraSeen")) openAstra();
+  if (id === "astra" && !_ls.getItem("astraSeen")) openAstra();
 }
 modelBtn.onclick = e => { e.stopPropagation(); modelMenu.classList.toggle("open"); };
 document.addEventListener("click", e => { if (!$("#modelPick").contains(e.target)) modelMenu.classList.remove("open"); });
@@ -1090,7 +1199,7 @@ function openAstra() {
        <p style="color:var(--muted);margin-top:10px">Модель уже выбрана — просто задай вопрос.</p>`
     : `<p>🌌 <b>Evolve Astra</b> — эксклюзивная модель владельца Evolve. Самая глубокая из всех, но доступна только аккаунту-владельцу.</p>`;
   $("#astraModal").classList.add("open");
-  localStorage.setItem("astraSeen","1");
+  _ls.setItem("astraSeen","1");
 }
 $("#astraX") && ($("#astraX").onclick = () => $("#astraModal").classList.remove("open"));
 $("#astraModal") && $("#astraModal").addEventListener("click", e => { if (e.target === $("#astraModal")) $("#astraModal").classList.remove("open"); });

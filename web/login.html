@@ -28,7 +28,12 @@ body{margin:0;min-height:100vh;display:grid;place-items:center;color:var(--text)
 @keyframes f{to{transform:translate(6vw,4vh) scale(1.15)}}
 .box{position:relative;z-index:1;width:min(400px,92vw);background:#120d1ccc;backdrop-filter:blur(12px);
   border:1px solid var(--line2);border-radius:22px;padding:30px 28px;box-shadow:0 30px 90px #000a}
-.logo{width:76px;height:76px;margin:0 auto 10px;display:block;border-radius:18px}
+.logo{width:104px;height:104px;margin:0 auto 12px;display:block;
+  filter:drop-shadow(0 0 26px #7c5cff99);
+  animation:logoIn 1s cubic-bezier(.2,.8,.2,1) both, logoSpin 20s linear infinite 1s, logoGlow 4s ease-in-out infinite 1s}
+@keyframes logoIn{from{transform:scale(.2) rotate(-40deg);opacity:0}to{transform:scale(1) rotate(0);opacity:1}}
+@keyframes logoSpin{to{transform:rotate(360deg)}}
+@keyframes logoGlow{0%,100%{filter:drop-shadow(0 0 18px #7c5cff77)}50%{filter:drop-shadow(0 0 40px #c77dffcc)}}
 h1{text-align:center;font-size:22px;margin:0 2px 2px}
 .brand{text-align:center;color:var(--muted);font-size:12px;letter-spacing:2px;text-transform:uppercase;margin-bottom:18px}
 .tabs{display:flex;background:#0c0814;border:1px solid var(--line);border-radius:12px;padding:3px;margin-bottom:16px}
@@ -49,7 +54,7 @@ button.go:hover{filter:brightness(1.08)}
 <body>
 <div class="aurora"><i></i><i></i></div>
 <form class="box" id="f">
-  <img src="/evolve.ico" class="logo" alt="Evolve">
+  <img src="/evolve.png" class="logo" alt="Evolve">
   <h1>Evolve AI</h1>
   <div class="brand">ScriptHome Builds</div>
   <div class="tabs">
