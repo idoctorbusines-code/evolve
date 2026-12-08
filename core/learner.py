@@ -137,18 +137,18 @@ def study_live(con, query, lang="ru"):
     ответить быстро. Полное углублённое изучение делает фоновый цикл обучения."""
     added = 0
     try:
-        hit = web.duckduckgo(query)
+        hit = web.duckduckgo(query, timeout=7)     # быстрый ответ из интернета (с жёстким таймаутом)
         if hit and hit.get("text"):
             added += ingest_article(con, {"title": query.strip()[:80] or "ответ из интернета",
                                           "text": hit["text"], "url": hit.get("url", "")},
                                     "интернет", trust=0.95)
     except Exception:
         pass
+    # Глубокое изучение (Википедия и т.д.) НЕ блокирует ответ — ставим тему в фоновую очередь.
     try:
-        kw = " ".join(keywords(query)[:8]) or query
-        titles = web.search(kw, lang, limit=1)      # только 1 статья — ради скорости
-        if titles:
-            added += ingest_title(con, titles[0], lang, trust=1.0)
+        con.execute("INSERT OR IGNORE INTO topics(topic, lang, prio, created_at) VALUES(?, ?, 2, ?)",
+                    (query.strip()[:120], lang, time.time()))
+        con.commit()
     except Exception:
         pass
     return added
