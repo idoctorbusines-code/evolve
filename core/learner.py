@@ -132,8 +132,9 @@ def study_extra(con, query, lang, log):
 
 
 def study_live(con, query, lang="ru"):
-    """Онлайн-поиск под конкретный вопрос: реально берёт из ИНТЕРНЕТА (DuckDuckGo),
-    затем Википедия и доп. проекты Викимедиа. Возвращает число новых фрагментов."""
+    """БЫСТРЫЙ онлайн-поиск под конкретный вопрос (для модели Evolve Online).
+    Берёт прямой ответ из интернета (DuckDuckGo) + ОДНУ статью Википедии — чтобы
+    ответить быстро. Полное углублённое изучение делает фоновый цикл обучения."""
     added = 0
     try:
         hit = web.duckduckgo(query)
@@ -144,11 +145,10 @@ def study_live(con, query, lang="ru"):
     except Exception:
         pass
     try:
-        added += study(con, query, lang, []) or 0
-    except Exception:
-        pass
-    try:
-        added += study_extra(con, query, lang, [])
+        kw = " ".join(keywords(query)[:8]) or query
+        titles = web.search(kw, lang, limit=1)      # только 1 статья — ради скорости
+        if titles:
+            added += ingest_title(con, titles[0], lang, trust=1.0)
     except Exception:
         pass
     return added
