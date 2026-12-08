@@ -68,6 +68,13 @@ body.collapsed aside{margin-left:-268px}
   animation:heroIn .9s cubic-bezier(.2,.8,.2,1) both, ringSpin 20s linear infinite 1s, heroGlow 4s ease-in-out infinite 1s}
 @keyframes heroIn{from{transform:scale(.3);opacity:0;filter:drop-shadow(0 0 0 #7c5cff)}to{transform:scale(1);opacity:1}}
 @keyframes heroGlow{0%,100%{filter:drop-shadow(0 0 20px #7c5cff77)}50%{filter:drop-shadow(0 0 40px #c77dffbb)}}
+/* заставка при открытии приложения */
+.splash{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:radial-gradient(130% 100% at 50% 0%,#141225 0%,#0a0b0f 60%,#05060a 100%);animation:splashOut .6s ease 1.4s forwards}
+.splash img{width:150px;height:150px;filter:drop-shadow(0 0 42px #7c5cffaa);animation:splashIn 1s cubic-bezier(.2,.8,.2,1) both, ringSpin 8s linear infinite}
+.splash-txt{font-size:27px;font-weight:700;color:var(--text);letter-spacing:.5px;animation:fadeUp .6s .45s both}
+.splash-txt span{color:var(--dim);font-weight:500}
+@keyframes splashIn{0%{transform:scale(.3) rotate(-30deg);opacity:0}60%{transform:scale(1.08)}100%{transform:scale(1) rotate(0);opacity:1}}
+@keyframes splashOut{to{opacity:0;visibility:hidden}}
 /* уровень Evolve (растёт с знаниями) */
 .level-wrap{max-width:320px;margin:0 auto 18px;animation:fadeUp .6s .5s both}
 .level-top{display:flex;justify-content:space-between;align-items:baseline;font-size:13px;color:var(--muted);margin-bottom:6px}
@@ -348,6 +355,7 @@ body.code .modelpick{display:none}
 </style>
 </head>
 <body>
+<div class="splash" id="splash"><img src="/evolve.png" alt=""><div class="splash-txt">Evolve<span> AI</span></div></div>
 <div class="aurora"><i></i><i></i><i></i></div>
 
 <aside>
@@ -1226,6 +1234,7 @@ if (innerWidth < 820) document.body.classList.add("collapsed");
 window.addEventListener("resize", moveSlider);
 renderWelcome(); renderChats(); moveSlider(); stats(); loadMe(); loadModels(); setInterval(stats, 30000);
 setTimeout(moveSlider, 50);
+setTimeout(() => { const s = $("#splash"); if (s) s.remove(); }, 2200);  // убрать заставку после анимации
 if (!isMobile()) input.focus();
 </script>
 </body>
