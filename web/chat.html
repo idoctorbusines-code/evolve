@@ -27,6 +27,17 @@ html[data-theme="emerald"]{--g1:#34d399;--g2:#10b981;--g3:#22d3ee}
 html[data-theme="sunset"]{--g1:#fbbf24;--g2:#fb7185;--g3:#f43f5e}
 html[data-theme="gold"]{--g1:#fde047;--g2:#fbbf24;--g3:#fb923c}
 html[data-theme="crimson"]{--g1:#fb7185;--g2:#f43f5e;--g3:#be123c}
+/* логотип-кольцо подстраивается под выбранную тему */
+html[data-theme="ocean"] .hero-logo,html[data-theme="ocean"] .splash{filter:hue-rotate(-22deg)}
+html[data-theme="ocean"] .logo-ring{filter:hue-rotate(-22deg) drop-shadow(0 0 7px #22d3eeaa)}
+html[data-theme="emerald"] .hero-logo,html[data-theme="emerald"] .splash{filter:hue-rotate(-95deg)}
+html[data-theme="emerald"] .logo-ring{filter:hue-rotate(-95deg) drop-shadow(0 0 7px #10b981aa)}
+html[data-theme="sunset"] .hero-logo,html[data-theme="sunset"] .splash{filter:hue-rotate(160deg)}
+html[data-theme="sunset"] .logo-ring{filter:hue-rotate(160deg) drop-shadow(0 0 7px #fb7185aa)}
+html[data-theme="gold"] .hero-logo,html[data-theme="gold"] .splash{filter:hue-rotate(185deg) saturate(1.15)}
+html[data-theme="gold"] .logo-ring{filter:hue-rotate(185deg) drop-shadow(0 0 7px #fbbf24aa)}
+html[data-theme="crimson"] .hero-logo,html[data-theme="crimson"] .splash{filter:hue-rotate(70deg)}
+html[data-theme="crimson"] .logo-ring{filter:hue-rotate(70deg) drop-shadow(0 0 7px #f43f5eaa)}
 .theme-pick{position:relative}
 .theme-menu{position:absolute;top:calc(100% + 7px);right:0;background:var(--surface);border:1px solid var(--line2);border-radius:14px;padding:8px;box-shadow:0 20px 50px #000a;z-index:30;display:none;grid-template-columns:repeat(3,1fr);gap:8px;width:230px}
 .theme-menu.open{display:grid}
