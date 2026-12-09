@@ -134,6 +134,22 @@ def scheduler():
         time.sleep(20)
 
 
+def keepalive():
+    """Сервер сам себя будит (пингует свой публичный адрес), чтобы бесплатный Render
+    не засыпал — тогда «учитель» работает 24/7, даже когда на сайте никого нет."""
+    import urllib.request
+    url = os.environ.get("RENDER_EXTERNAL_URL")   # Render задаёт это сам; локально пусто → не нужно
+    if not url:
+        return
+    url = url.rstrip("/") + "/ping"
+    while True:
+        time.sleep(600)   # каждые 10 минут (меньше 15-мин таймаута сна)
+        try:
+            urllib.request.urlopen(url, timeout=20).read()
+        except Exception:
+            pass
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -234,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
         q = {k: v[0] for k, v in parse_qs(u.query).items()}
         if not self._host_ok() or not self._code_local_ok(u.path):
             return
+        if u.path == "/ping":          # «будильник» (keep-alive), публично, без авторизации
+            return self._send(200, b"ok", "text/plain")
         if u.path in ("/favicon.ico", "/evolve.ico") and os.path.exists(os.path.join(WEB_DIR, "evolve.ico")):
             with open(os.path.join(WEB_DIR, "evolve.ico"), "rb") as f:
                 return self._send(200, f.read(), "image/x-icon")
@@ -785,6 +803,7 @@ def main():
     except OSError:
         log(f"порт {PORT2} занят — домен будет работать как http://{DOMAIN}:{PORT}/")
     threading.Thread(target=scheduler, daemon=True).start()
+    threading.Thread(target=keepalive, daemon=True).start()   # сервер не засыпает → учится 24/7
     if PUBLIC:
         log(f"ПУБЛИЧНЫЙ режим: слушаю {BIND_HOST}:{PORT} (+{PORT2}). "
             f"Пароль: {'задан ✓' if PASSWORD_HASH else 'НЕ ЗАДАН ⚠ (поставь EVOLVE_PASSWORD)'}. "
