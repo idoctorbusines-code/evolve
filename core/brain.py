@@ -105,23 +105,40 @@ class Brain:
 
     # ---------- память ----------
     def reload(self):
+        import gc
         with self.lock:
             con = self.con
+            # Освобождаем старые структуры ДО сборки новых. Иначе на миг в памяти висят
+            # и старый, и новый индекс сразу (двойная память) — и на 512 МБ Render сервер
+            # падает по нехватке памяти (OOM) и уходит в бесконечный перезапуск.
+            self.qa = self.qa_index = self.kn = self.kn_index = self.intro_by_term = None
+            gc.collect()
             self.version = db.get_setting(con, "knowledge_version")
             self.settings = db.get_settings(con)
             self.qa = [dict(r) for r in con.execute("SELECT id, question, answer, score FROM qa")]
             self.qa_index = BM25([tokens(r["question"], keep_stop=True) for r in self.qa])
-            self.kn = [dict(r) for r in con.execute("SELECT id, title, text, trust, score FROM knowledge ORDER BY id")]
-            seen = set()
+            # ВАЖНО: сам текст фрагментов НЕ держим в памяти (это сотни МБ при десятках тысяч
+            # фрагментов). Токенизируем на лету для поискового индекса, а текст достаём из SQLite
+            # по id только в момент, когда реально собираем ответ (см. _compose).
+            self.kn = []
             self.intro_by_term = defaultdict(list)  # слово заголовка → вступления статей
-            for i, r in enumerate(self.kn):  # первый фрагмент статьи = определение (вступление)
-                r["intro"] = 0.0 if r["title"] in seen else 1.0
-                r["title_tokens"] = set(tokens(r["title"] or ""))
-                if r["intro"]:
-                    for t in r["title_tokens"]:
+            toks = []
+            seen = set()
+            for r in con.execute("SELECT id, title, text, trust, score FROM knowledge ORDER BY id"):
+                title = r["title"] or ""
+                i = len(self.kn)
+                intro = 0.0 if title in seen else 1.0   # первый фрагмент статьи = определение
+                title_tokens = set(tokens(title))
+                self.kn.append({"id": r["id"], "title": r["title"], "trust": r["trust"],
+                                "score": r["score"], "intro": intro, "title_tokens": title_tokens})
+                toks.append(tokens(title + " " + (r["text"] or "")))
+                if intro:
+                    for t in title_tokens:
                         self.intro_by_term[t].append(i)
-                seen.add(r["title"])
-            self.kn_index = BM25([tokens((r["title"] or "") + " " + r["text"]) for r in self.kn])
+                seen.add(title)
+            self.kn_index = BM25(toks)
+            del toks
+            gc.collect()
             w = dict(DEFAULT_WEIGHTS)
             w.update({r["name"]: r["value"] for r in con.execute("SELECT name, value FROM model_weights")})
             self.weights = w
@@ -177,7 +194,9 @@ class Brain:
     def _compose(self, idx, q_key, max_sent=3, max_chars=700):
         """Собирает ответ из самых подходящих предложений фрагмента."""
         doc = self.kn[idx]
-        sents = sentences(doc["text"])
+        # текст фрагмента не держим в памяти — достаём из базы по id только сейчас, когда нужен
+        row = self.con.execute("SELECT text FROM knowledge WHERE id=?", (doc["id"],)).fetchone()
+        sents = sentences((row["text"] if row else "") or "")
         q = set(q_key)
         scored = []
         for n, s in enumerate(sents):
